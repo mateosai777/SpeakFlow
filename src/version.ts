@@ -5,10 +5,10 @@
  * Zmień version.json i uruchom `node scripts/bump-version.mjs patch|minor|major`.
  */
 
-export const APP_VERSION = '3.34.2';
-export const APP_BUILD = 345;
+export const APP_VERSION = '3.34.3';
+export const APP_BUILD = 346;
 export const APP_COMMIT = 'a9186e4';
-export const APP_BUILT_AT = '2026-12-06T14:02:55.640Z';
+export const APP_BUILT_AT = '2026-12-06T14:03:24.114Z';
 
 export const APP_IDENTITY = {
   name: 'SpeakFlow',
