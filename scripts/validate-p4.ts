@@ -34,6 +34,21 @@ check('speech parts: PL then EN', parts.length === 2 && parts[0].lang === 'pl' &
 const plParts = buildSpeechParts('Dziś poćwiczymy mówienie po angielsku. Powtórz to zdanie.');
 check('speech parts: pure PL uses no EN voice', plParts.every(p => p.lang === 'pl'), JSON.stringify(plParts));
 
+const cases: Array<[string, string[]]> = [
+  ['Chcę kupić bilet na pociąg do Krakowa.', ['pl']],
+  ['Mam 5 lat i mieszkam w Warszawie.', ['pl']],
+  ['I want to go to the shop with you.', ['en']],
+  ['Wypowiedz zdanie: She has a cat and a dog.', ['pl', 'en']],
+  ['Musisz powiedzieć: I do not understand.', ['pl', 'en']],
+  ['He said: dzień dobry.', ['en', 'pl']],
+  ['To jest dobre. Do you like it?', ['pl', 'en']],
+  ['He said: dzień dobry. Do you understand?', ['en', 'pl', 'en']]
+];
+for (const [sentence, expected] of cases) {
+  const got = segmentByLanguage(sentence).map(s => s.lang);
+  check(`kolejność języków: ${sentence.slice(0, 28)}…`, JSON.stringify(got) === JSON.stringify(expected), JSON.stringify(got));
+}
+
 check('mixed detector', isMixedLanguage('Powiedz: I am fine') && !isMixedLanguage('Dzień dobry, jak się masz?'));
 
 console.log(failures === 0 ? '\nALL P4 CHECKS PASSED' : `\n${failures} CHECK(S) FAILED`);

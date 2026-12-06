@@ -7,6 +7,14 @@ Legenda: `[x]` wdrożone i zweryfikowane, `[~]` wdrożone, wymaga testu na urzą
 
 ---
 
+## 3.38.2 — segmentacja języka: naprawione 4 realne błędy
+
+- [x] **Polskie słowa bez diakrytyków** (`lat`, `mieszkam`, `bilet`, `wypowiedz`) nie są już czytane po angielsku — lista PL + reguła „nieznane słowo dziedziczy najbliższego sąsiada".
+- [x] **Angielskie „to/do/a"** nie rozbijają już zdania EN (`I want to go to the shop` zostaje jednym fragmentem EN) — tokeny wspólne są nierozstrzygające i rozstrzyga kontekst.
+- [x] **Granice klauzul** (`:`, `.`, `?`) — `He said: dzień dobry. Do you understand?` → `en`, `pl`, `en` (wcześniej „Do" wpadało do polskiego).
+- [x] **Zgodność języka głosu** — jawnie wybrany głos PL nigdy nie czyta fragmentu EN (i odwrotnie), nawet gdy `voiceURI` przyjdzie z ustawień.
+- [x] **Testy**: `validate-p4` 17 sprawdzeń, w tym kolejność języków dla 8 zdań.
+
 ## 3.38.1 — TTS w APK bez /api + odporność na obce obiekty głosu
 
 - [x] **APK: bezpośrednie Gemini TTS** — gdy `/api/tts` nie istnieje (`file://`), klient woła `generativelanguage` z kluczem użytkownika i sam składa WAV z PCM.

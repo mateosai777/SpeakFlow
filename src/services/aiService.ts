@@ -289,8 +289,11 @@ function buildUtterance(
   utterance.lang = polish ? (selectedVoice?.lang || 'pl-PL') : selectedVoice?.lang || lang;
 
   if (selectedVoice) {
+    const voiceLang = String(selectedVoice.lang || '').toLowerCase();
+    const matchesLanguage = polish ? voiceLang.startsWith('pl') : voiceLang.startsWith('en');
     try {
-      utterance.voice = selectedVoice;
+      // An explicit EN/PL picker must never read the other language.
+      if (matchesLanguage) utterance.voice = selectedVoice;
     } catch {
       // A voice object from another realm (WebView/iframe) cannot be assigned;
       // the lang hint below still lets the engine pick the right speaker.
