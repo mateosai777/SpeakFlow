@@ -49,6 +49,20 @@ const __dirname = path.dirname(__filename);
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
+  // Baseline security headers. CSP stays permissive enough for Vite's inlined
+  // modulepreload/style tags but blocks framing and MIME sniffing.
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Permissions-Policy', 'microphone=(self), camera=()');
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' https://generativelanguage.googleapis.com https://api.groq.com https://raw.githubusercontent.com; frame-ancestors 'none'"
+    );
+    next();
+  });
   // gzip/brotli for HTML, JS, CSS, JSON and OTA manifests. The main bundle is
   // 852 kB raw vs 241 kB gzipped, so this is the biggest transfer win on LAN.
   app.use(compression({ threshold: 1024 }));
@@ -63,7 +77,13 @@ async function startServer() {
     const ip = String(req.ip || req.socket?.remoteAddress || 'local');
     const now = Date.now();
     const timestamps = (rateBuckets.get(ip) || []).filter(ts => now - ts < apiRateWindowMs);
-    if (timestamps.length >= apiRateMax) {
+    // OTA clients pull dozens of files; chat/TTS are the expensive ones.
+    const ceiling = req.path.startsWith('/ota/file')
+      ? 300
+      : req.path.startsWith('/tts') || req.path.startsWith('/buddy/transcribe')
+      ? 15
+      : apiRateMax;
+    if (timestamps.length >= ceiling) {
       return res.status(429).json({
         error: 'Zbyt wiele zapytań w ciągu minuty. Odczekaj chwilę i spróbuj ponownie.'
       });
@@ -457,6 +477,7 @@ Return ONLY valid JSON:
   });
 
   // Translate full chat message to Polish (/api/buddy/translate-message)
+  const ttsCache = new Map<string, { audioBase64: string; mimeType: string; voice: string; at: number }>();
   app.post('/api/tts', async (req, res) => {
     try {
       const { text, voice, language, apiKey } = req.body || {};
@@ -467,6 +488,11 @@ Return ONLY valid JSON:
       if (!String(text || '').trim()) {
         return res.status(400).json({ error: 'EMPTY_TEXT' });
       }
+      const cacheKey = `${String(voice || 'Kore')}::${String(text).trim().slice(0, 600)}`;
+      const cached = ttsCache.get(cacheKey);
+      if (cached && Date.now() - cached.at < 3_600_000) {
+        return res.json({ audioBase64: cached.audioBase64, mimeType: cached.mimeType, voice: cached.voice, cached: true });
+      }
       const { synthesizeSpeech } = await import('./server/buddy/buddy.tts');
       const audio = await synthesizeSpeech({
         text: String(text).slice(0, 600),
@@ -474,6 +500,8 @@ Return ONLY valid JSON:
         language: language === 'pl' ? 'pl' : 'en',
         apiKey: effectiveKey
       });
+      if (ttsCache.size > 50) ttsCache.clear();
+      ttsCache.set(cacheKey, { ...audio, at: Date.now() });
       res.json(audio);
     } catch (error: any) {
       const code = String(error?.message || '');
@@ -1533,14 +1561,18 @@ Return ONLY valid JSON matching this structure:
   });
 
   // 3. App Update & GitHub Status endpoint (/api/app-update/status)
+  let statusCache: { at: number; payload: any } | null = null;
   app.get('/api/app-update/status', async (_req, res) => {
     try {
+      if (statusCache && Date.now() - statusCache.at < 30_000) {
+        return res.json(statusCache.payload);
+      }
       const release = readAppRelease(__dirname);
       const gitStatus = await getGitStatusSummary(__dirname);
       const manifest = await generateOtaManifest(__dirname);
       const apkFile = path.resolve(__dirname, 'public', 'SpeakFlow-Android.apk');
       const apkStats = fs.existsSync(apkFile) ? fs.statSync(apkFile) : null;
-      return res.json({
+      const payload = {
         version: release.version,
         buildNumber: release.build,
         releasedAt: release.releasedAt,
@@ -1554,7 +1586,9 @@ Return ONLY valid JSON matching this structure:
               updatedAt: apkStats.mtime.toISOString()
             }
           : { exists: false, sizeBytes: 0, updatedAt: '' }
-      });
+      };
+      statusCache = { at: Date.now(), payload };
+      return res.json(payload);
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Błąd odczytu statusu aktualizacji.' });
     }
@@ -1583,6 +1617,37 @@ Return ONLY valid JSON matching this structure:
     if (req.headers?.['x-forwarded-for'] || req.headers?.['x-real-ip']) return false;
     const ip = String(req.ip || req.socket?.remoteAddress || '').replace(/^::ffff:/, '');
     return ip === '127.0.0.1' || ip === '::1';
+  };
+
+  const UPDATE_ALLOWED_HOSTS = new Set([
+    'localhost:3010', '127.0.0.1:3010', '192.168.3.15:3010',
+    'localhost:3011', '127.0.0.1:3011', '192.168.3.15:3011',
+    'debian.local:3010', 'debian.local:3011'
+  ]);
+
+  const updateRequestGuard = (req: any, res: any, next: any) => {
+    const host = String(req.headers?.host || '').toLowerCase();
+    if (!UPDATE_ALLOWED_HOSTS.has(host)) {
+      return res.status(403).json({ error: 'Niedozwolony Host (ochrona przed DNS rebinding).' });
+    }
+    // Browsers always attach Origin to cross-site POSTs. Any foreign origin is
+    // a CSRF attempt, even from 127.0.0.1.
+    const origin = String(req.headers?.origin || '').toLowerCase();
+    if (origin) {
+      const allowedOrigins = new Set(
+        [...UPDATE_ALLOWED_HOSTS].map(h => `http://${h}`).concat([...UPDATE_ALLOWED_HOSTS].map(h => `https://${h}`))
+      );
+      if (!allowedOrigins.has(origin)) {
+        return res.status(403).json({ error: 'Niedozwolone Origin.' });
+      }
+    }
+    if (req.method === 'POST') {
+      const contentType = String(req.headers?.['content-type'] || '').toLowerCase();
+      if (!contentType.includes('application/json')) {
+        return res.status(415).json({ error: 'Wymagany Content-Type: application/json.' });
+      }
+    }
+    return next();
   };
 
   const requireUpdateAuth = (req: any, res: any, next: any) => {
@@ -1615,7 +1680,7 @@ Return ONLY valid JSON matching this structure:
   };
 
   // 4. Push Latest Files & Release to GitHub (/api/app-update/push-github)
-  app.post('/api/app-update/push-github', requireUpdateAuth, guardUpdateRepo, async (req, res) => {
+  app.post('/api/app-update/push-github', updateRequestGuard, requireUpdateAuth, guardUpdateRepo, async (req, res) => {
     try {
       // Every published release bumps the patch version (e.g. v3.21.0 -> v3.21.1)
       try {
@@ -1644,7 +1709,7 @@ Return ONLY valid JSON matching this structure:
   });
 
   // 5. Pull Updates from GitHub / Server, Replace Changed Files & Trigger App Restart (/api/app-update/run)
-  app.post('/api/app-update/run', requireUpdateAuth, guardUpdateRepo, async (req, res) => {
+  app.post('/api/app-update/run', updateRequestGuard, requireUpdateAuth, guardUpdateRepo, async (req, res) => {
     try {
       const { repoUrl, branch, token, clientFiles } = req.body || {};
       const result = await pullUpdatesFromGitHubAndCompare(__dirname, {

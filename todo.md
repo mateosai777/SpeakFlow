@@ -7,6 +7,18 @@ Legenda: `[x]` wdrożone i zweryfikowane, `[~]` wdrożone, wymaga testu na urzą
 
 ---
 
+## 3.36.0 — poprawki po audycie: CSRF, nagłówki, limity, cache, publikacja APK
+
+- [x] **Guard endpointów aktualizacji** — Host/Origin/Content-Type; `text/plain` 415, obcy Origin 403, obcy Host 403.
+- [x] **Nagłówki bezpieczeństwa** — CSP, X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy; bez `X-Powered-By`.
+- [x] **Limity per trasa** — `/api/ota/file` 300/min, `/api/tts` 15/min (429 zweryfikowane).
+- [x] **Cache statusu 30 s** — 53 ms → 1,2 ms.
+- [x] **`publish.mjs` buduje APK** i weryfikuje świeżość pliku.
+- [x] **`npm test`** uruchamia walidacje P2/P3.
+- [x] **Lazy `AiBuddyView`** — osobny chunk 62,67 kB.
+- [x] **Usunięte śmieci** `public/assets/aistudio` (128 kB) z manifestu OTA.
+- [x] **Cache TTS 1 h** i logi Groq za `DEBUG_BUDDY`.
+
 ## 3.34.0 — głosy chmurowe Gemini (30) + wybór osobowości w Ustawieniach
 
 - [x] **`POST /api/tts`** — Gemini TTS (`gemini-3.8-flash-tts` → `3.1-flash-tts-preview` → `2.5-flash-preview-tts`), PCM 24 kHz → WAV, limit 600 znaków, walidacja klucza (400 `BRAK_KLUCZA`).

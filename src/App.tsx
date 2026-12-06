@@ -48,7 +48,7 @@ import {
   selectEspresso90sPhrases
 } from './utils/lowFrictionEngine';
 import { DashboardView } from './views/DashboardView';
-import { AiBuddyView } from './views/AiBuddyView';
+const AiBuddyView = lazy(() => import('./views/AiBuddyView').then(m => ({ default: m.AiBuddyView })));
 import { DailyPracticeView } from './views/DailyPracticeView';
 import { PhrasebookView } from './views/PhrasebookView';
 
@@ -1093,6 +1093,7 @@ export default function App() {
           )}
 
           {activeTab === 'buddy' && (
+            <Suspense fallback={lazyFallback}>
             <AiBuddyView
               messages={chatMessages}
               onMessagesChange={setChatMessages}
@@ -1110,6 +1111,7 @@ export default function App() {
               onApplyAnalystReport={handleApplyAnalystReport}
               onFinishSession={handleFinishSession}
             />
+            </Suspense>
           )}
 
           {activeTab === 'practice' && (

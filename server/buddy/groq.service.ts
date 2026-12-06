@@ -1,3 +1,7 @@
+const debugLog = (...args: unknown[]) => {
+  if (process.env.DEBUG_BUDDY) debugLog(...args);
+};
+
 import {
   withTimeout,
   markModelCooldown,
@@ -259,7 +263,7 @@ export async function transcribeAudioWithGroq(params: {
     } catch (err: any) {
       lastErr = err;
       markModelCooldown(`groq:${cleanKey}`, sttModel, err);
-      console.log(`[GroqSTT] ${sttModel} failed, trying fallback:`, err?.message || err);
+      debugLog(`[GroqSTT] ${sttModel} failed, trying fallback:`, err?.message || err);
     }
   }
 
@@ -349,7 +353,7 @@ export async function generateGroqChatCompletion(params: {
       if (err?.status === 401) {
         throw err;
       }
-      console.log(`[GroqChat] ${modelName} unavailable, trying next Groq model.`);
+      debugLog(`[GroqChat] ${modelName} unavailable, trying next Groq model.`);
     }
   }
 
@@ -495,10 +499,10 @@ export async function streamGroqChatCompletion(params: {
       }
 
       if (isRateLimitError(err)) {
-        console.log(`[GroqStream] ${modelName} hit rate limit (429), switching to next Groq model.`);
+        debugLog(`[GroqStream] ${modelName} hit rate limit (429), switching to next Groq model.`);
         continue;
       }
-      console.log(`[GroqStream] ${modelName} failed, trying next model:`, err?.message || err);
+      debugLog(`[GroqStream] ${modelName} failed, trying next model:`, err?.message || err);
     }
   }
 

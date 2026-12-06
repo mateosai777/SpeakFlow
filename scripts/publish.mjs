@@ -40,6 +40,16 @@ const release = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf
 // 2. build
 run('npm', ['run', 'build']);
 
+// 2b. APK must match version.json — otherwise OTA advertises a build that does
+// not exist (found in the 2026-12-06 audit). SKIP_APK=1 only for web-only pushes.
+if (process.env.SKIP_APK !== '1') {
+  run('bash', ['android-apk/build-apk.sh']);
+  const apkPath = path.join(root, 'public', 'SpeakFlow-Android.apk');
+  if (!fs.existsSync(apkPath)) throw new Error('APK build produced no file');
+  const apkAgeMs = Date.now() - fs.statSync(apkPath).mtimeMs;
+  if (apkAgeMs > 10 * 60 * 1000) throw new Error('APK is older than this publish run');
+}
+
 // 3. manifest from the freshly built dist/
 run('npx', [
   'tsx',
