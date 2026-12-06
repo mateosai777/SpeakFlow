@@ -35,6 +35,30 @@ speakText() → pref = gemini:Kore
 
 Tekst jest przycinany do 600 znaków na żądanie, `rate` z Ustawień działa przez `playbackRate`.
 
+## 2a. Mieszany tekst PL + EN (naprawione w 3.37.0)
+
+Każde zdanie jest dzielone na fragmenty językowe (`src/utils/languageSegments.ts`) i każdy fragment
+czyta **właściwy lektor**: polskie zdania → głos PL, angielskie zwroty → głos EN.
+
+| Przykład | Plan odtwarzania |
+|---|---|
+| `Powtórz po mnie: Is the tap water safe to drink?` | `pl` → `en` |
+| `Dziś poćwiczymy mówienie po angielsku.` | `pl` (bez przełączania na EN) |
+| `He said: dzień dobry.` | `en` → `pl` |
+| `Świetnie! Poprawnie.` | `pl` |
+
+Przerwa między językami: 160 ms (zmiana głosu), między zdaniami PL 120 ms, w obrębie EN 0 ms.
+Heurystyka: znaki diakrytyczne + lista słów funkcyjnych; brak API, działa offline.
+Testy: `scripts/validate-p4.ts` (10 sprawdzeń).
+
+Weryfikacja w przeglądarce (podstawiony silnik mowy, wydanie 3.37.0):
+
+| Tekst | Utterance | Głos |
+|---|---|---|
+| `Powtórz po mnie: Is the tap water safe to drink?` | `Powtórz po mnie:` → `Is the tap water safe to drink?` | `pl-PL` → `en-US` |
+| `He said: dzień dobry.` | `He said:` → `dzień dobry.` | `en-US` → `pl-PL` |
+| `Dziś poćwiczymy mówienie po angielsku.` | jeden fragment | `pl-PL` |
+
 ## 3. Gdzie wybiera się osobowość AI Buddy
 
 Ustawienia → **„AI Buddy: osobowości, korekta i CEFR"** → pierwsze pole **„Osobowość używana w AI Buddy"**

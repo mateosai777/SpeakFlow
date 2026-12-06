@@ -6,6 +6,7 @@ import {
 } from './voiceCatalog';
 import { getVoicePreference } from '../utils/voicePrefs';
 import { speakCloud, stopCloudSpeech } from './cloudTts';
+import { segmentByLanguage, type LanguageSegment, type SegmentLang } from '../utils/languageSegments';
 import { isStandaloneAndroidApk } from '../utils/androidBridge';
 import { verifyGeminiKeyStandalone, verifyGroqKeyStandalone } from './standaloneAiFallback';
 
@@ -246,9 +247,10 @@ function buildUtterance(
   accent: 'american' | 'british' = 'american',
   rate: number = 0.95,
   voiceURI: string = '',
-  pitch?: number
+  pitch?: number,
+  forceLang?: SegmentLang
 ): SpeechSynthesisUtterance {
-  const polish = isPolishSpeechText(text);
+  const polish = forceLang ? forceLang === 'pl' : isPolishSpeechText(text);
   const utterance = new SpeechSynthesisUtterance(sanitizeForSpeech(text, { polish }));
   const safeVoiceURI = voiceURI.startsWith('gemini:') ? '' : voiceURI;
   const voices = getVoicesCached();
@@ -337,6 +339,27 @@ function splitLongChunk(text: string): string[] {
   return parts;
 }
 
+/**
+ * Pure planning step: which chunks, in which language. Exported so the voice
+ * routing can be tested without a browser.
+ */
+export function buildSpeechParts(text: string): Array<{ text: string; lang: SegmentLang }> {
+  const clean = String(text || '').trim();
+  if (!clean) return [];
+  const segments = segmentByLanguage(clean);
+  const parts: Array<{ text: string; lang: SegmentLang }> = [];
+  for (const segment of segments.length > 0
+    ? segments
+    : [{ text: clean, lang: (isPolishSpeechText(clean) ? 'pl' : 'en') as SegmentLang }]) {
+    if (segment.lang === 'pl') {
+      splitPolishProsody(segment.text).forEach(piece => parts.push({ text: piece, lang: 'pl' }));
+    } else {
+      parts.push({ text: segment.text, lang: 'en' });
+    }
+  }
+  return parts;
+}
+
 export function speakText(
   text: string,
   accent: 'american' | 'british' = 'american',
@@ -379,11 +402,12 @@ export function speakText(
     return;
   }
 
-  // Polish: speak sentence by sentence with a short breath so prosody is human
-  // instead of one flat robotic run. English keeps the existing single pass.
-  const parts = polish ? splitPolishProsody(cleanText) : [cleanText];
+  // Speak each language with its own voice: a Polish narrator reading an English
+  // phrase is unintelligible (and vice versa). Polish chunks keep the prosody
+  // split; English chunks stay whole.
+  const parts = buildSpeechParts(cleanText);
   const utterances = parts
-    .map(part => buildUtterance(part, accent, rate, voiceURI, pitch))
+    .map(part => buildUtterance(part.text, accent, rate, voiceURI, pitch, part.lang))
     .filter(Boolean);
   if (utterances.length === 0) {
     callbacks?.onEnd?.();
@@ -443,8 +467,11 @@ export function speakText(
     utterance.onend = () => {
       if (finished || myGen !== activeSpeakGeneration) return;
       if (index + 1 < utterances.length) {
-        // 130 ms breath between Polish sentences; seamless for English chunks.
-        setTimeout(() => playAt(index + 1), polish ? 130 : 0);
+        // 160 ms between languages (voice change needs a beat), 120 ms between
+        // Polish sentences, seamless inside an English run.
+        const nextLang = parts[index + 1]?.lang;
+        const pause = nextLang && nextLang !== parts[index]?.lang ? 160 : parts[index]?.lang === 'pl' ? 120 : 0;
+        setTimeout(() => playAt(index + 1), pause);
       } else {
         finishOnce(false);
       }
@@ -465,6 +492,12 @@ export function speakText(
   }, 8000);
 
   playAt(0);
+}
+
+// Debug hook: lets tests (and the browser console) verify which voice is used
+// for each fragment without shipping a separate API.
+if (typeof window !== 'undefined') {
+  (window as any).__speakFlowSpeakText = speakText;
 }
 
 export interface StreamingSpeaker {

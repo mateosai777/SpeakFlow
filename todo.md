@@ -7,6 +7,13 @@ Legenda: `[x]` wdrożone i zweryfikowane, `[~]` wdrożone, wymaga testu na urzą
 
 ---
 
+## 3.37.0 — osobny lektor dla każdego fragmentu (PL/EN)
+
+- [x] **Segmentacja językowa** — `languageSegments.ts`: diakrytyki + słowa funkcyjne; 10 testów w `validate-p4`.
+- [x] **`speakText` mówi per segment** — polskie zdania głosem PL, angielskie zwroty głosem EN, przerwy 160/120/0 ms.
+- [x] **`buildSpeechParts()`** — czysta funkcja planowania, testowalna bez przeglądarki.
+- [x] **`npm test`** obejmuje P2, P3, P4.
+
 ## 3.36.0 — poprawki po audycie: CSRF, nagłówki, limity, cache, publikacja APK
 
 - [x] **Guard endpointów aktualizacji** — Host/Origin/Content-Type; `text/plain` 415, obcy Origin 403, obcy Host 403.
