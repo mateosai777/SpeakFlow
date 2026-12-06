@@ -1,18 +1,22 @@
 /**
  * Cloud (Gemini) voice playback.
  *
- * Used only when the user explicitly picks a `gemini:<Voice>` entry in Settings.
- * Falls back to the system voice if the request fails (no key, quota, offline),
- * so speech never dies silently.
+ * Latency matters more than perfection here: every millisecond before the first
+ * syllable is dead air. Three mechanisms keep it short:
+ *  - audio cache (LRU 40) keyed by voice+text, so repeated UI phrases are instant,
+ *  - prefetch: the next fragment is requested while the current one plays,
+ *  - fast model (Flash-Lite) by default, quality can be raised per call.
  */
 
 import { isStandaloneAndroidApk } from '../utils/androidBridge';
 
 let currentAudio: HTMLAudioElement | null = null;
+let currentObjectUrl: string | null = null;
 
 export interface CloudSpeakOptions {
   apiKey?: string;
   rate?: number;
+  quality?: 'fast' | 'best';
   onStart?: () => void;
   onEnd?: () => void;
 }
@@ -25,9 +29,45 @@ export function stopCloudSpeech(): void {
     } catch {}
     currentAudio = null;
   }
+  if (currentObjectUrl) {
+    try {
+      URL.revokeObjectURL(currentObjectUrl);
+    } catch {}
+    currentObjectUrl = null;
+  }
 }
 
-/** Wraps 16-bit mono 24 kHz PCM into WAV (Gemini returns raw PCM). */
+const CACHE_LIMIT = 40;
+const audioCache = new Map<string, string>();
+const inFlight = new Map<string, Promise<string | null>>();
+
+function cacheKey(text: string, voice: string, quality: string): string {
+  return `${quality}|${voice}|${text}`;
+}
+
+function remember(key: string, url: string): void {
+  if (audioCache.size >= CACHE_LIMIT) {
+    const oldest = audioCache.keys().next().value;
+    if (oldest) {
+      const stale = audioCache.get(oldest);
+      if (stale) {
+        try {
+          URL.revokeObjectURL(stale);
+        } catch {}
+      }
+      audioCache.delete(oldest);
+    }
+  }
+  audioCache.set(key, url);
+}
+
+function base64ToObjectUrl(base64: string, mime: string): string {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return URL.createObjectURL(new Blob([bytes], { type: mime || 'audio/wav' }));
+}
+
 function pcmToWavBase64(pcmBase64: string): string {
   const binary = atob(pcmBase64);
   const pcm = new Uint8Array(binary.length);
@@ -60,12 +100,19 @@ function pcmToWavBase64(pcmBase64: string): string {
   return btoa(out);
 }
 
-/** APK has no /api — call Gemini directly with the user's key. */
-async function fetchDirectGeminiAudio(text: string, voice: string, apiKey: string): Promise<string | null> {
-  const models = ['gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts'];
+async function fetchDirectGeminiAudio(
+  text: string,
+  voice: string,
+  apiKey: string,
+  quality: 'fast' | 'best'
+): Promise<string | null> {
+  const models =
+    quality === 'best'
+      ? ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gemini-3.1-flash-tts-preview']
+      : ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview'];
+
   for (const model of models) {
     try {
-      // Gemini 3.x TTS is an Interaction, not generateContent.
       const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
         method: 'POST',
         headers: {
@@ -92,13 +139,9 @@ async function fetchDirectGeminiAudio(text: string, voice: string, apiKey: strin
         }
         if (base64) break;
       }
-      if (!base64) {
-        const direct = data?.output_audio?.data;
-        if (typeof direct === 'string') base64 = direct;
-      }
+      if (!base64 && typeof data?.output_audio?.data === 'string') base64 = data.output_audio.data;
       if (!base64) continue;
 
-      // Unary interactions return a finished WAV; raw PCM still needs a header.
       const head = atob(base64.slice(0, 8));
       return head.startsWith('RIFF') ? base64 : pcmToWavBase64(base64);
     } catch {
@@ -108,6 +151,55 @@ async function fetchDirectGeminiAudio(text: string, voice: string, apiKey: strin
   return null;
 }
 
+/** Fetches audio once and returns a playable object URL (shared by prefetch). */
+export function prefetchCloud(
+  text: string,
+  voiceId: string,
+  options: { apiKey?: string; quality?: 'fast' | 'best' } = {}
+): Promise<string | null> {
+  const clean = String(text || '').trim().slice(0, 600);
+  if (!clean) return Promise.resolve(null);
+
+  const quality = options.quality || 'fast';
+  const key = cacheKey(clean, voiceId, quality);
+  const cached = audioCache.get(key);
+  if (cached) return Promise.resolve(cached);
+
+  const running = inFlight.get(key);
+  if (running) return running;
+
+  const apiKey = options.apiKey || localStorage.getItem('fluent_buddy_api_key') || '';
+
+  const task = (async (): Promise<string | null> => {
+    try {
+      const response = await fetch('/api/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: clean, voice: voiceId, apiKey, quality })
+      });
+      if (!response.ok) throw new Error(`tts ${response.status}`);
+      const data = await response.json();
+      if (!data?.audioBase64) return null;
+      const url = base64ToObjectUrl(data.audioBase64, data.mimeType || 'audio/wav');
+      remember(key, url);
+      return url;
+    } catch {
+      if (!isStandaloneAndroidApk() || !apiKey) return null;
+      const wav = await fetchDirectGeminiAudio(clean, voiceId, apiKey, quality);
+      if (!wav) return null;
+      const url = base64ToObjectUrl(wav, 'audio/wav');
+      remember(key, url);
+      return url;
+    } finally {
+      inFlight.delete(key);
+    }
+  })();
+
+  inFlight.set(key, task);
+  return task;
+}
+
+/** Plays one cloud fragment. Returns false when the caller should use the local voice. */
 export async function speakCloud(
   text: string,
   voiceId: string,
@@ -117,53 +209,36 @@ export async function speakCloud(
   if (!clean) return false;
 
   stopCloudSpeech();
+  const url = await prefetchCloud(clean, voiceId, options);
+  if (!url) return false;
 
-  const apiKey = options.apiKey || localStorage.getItem('fluent_buddy_api_key') || '';
+  const audio = new Audio(url);
+  audio.preload = 'auto';
+  audio.playbackRate = Math.min(1.25, Math.max(0.75, options.rate || 1));
+  currentAudio = audio;
+  currentObjectUrl = url;
 
-  try {
-    const response = await fetch('/api/tts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        text: clean.slice(0, 600),
-        voice: voiceId,
-        apiKey
-      })
-    });
-    if (!response.ok) throw new Error(`tts ${response.status}`);
+  return await new Promise<boolean>(resolve => {
+    audio.onplay = () => options.onStart?.();
+    audio.onended = () => {
+      if (currentAudio === audio) currentAudio = null;
+      options.onEnd?.();
+      resolve(true);
+    };
+    audio.onerror = () => {
+      if (currentAudio === audio) currentAudio = null;
+      resolve(false);
+    };
+    audio.play().catch(() => resolve(false));
+  });
+}
 
-    const data = await response.json();
-    if (!data?.audioBase64) return false;
-
-    const audio = new Audio(`data:${data.mimeType || 'audio/wav'};base64,${data.audioBase64}`);
-    audio.playbackRate = Math.min(1.25, Math.max(0.75, options.rate || 1));
-    currentAudio = audio;
-
-    return await new Promise<boolean>(resolve => {
-      audio.onplay = () => options.onStart?.();
-      audio.onended = () => {
-        if (currentAudio === audio) currentAudio = null;
-        options.onEnd?.();
-        resolve(true);
-      };
-      audio.onerror = () => {
-        if (currentAudio === audio) currentAudio = null;
-        resolve(false);
-      };
-      audio.play().catch(() => resolve(false));
-    });
-  } catch {
-    if (!isStandaloneAndroidApk() || !apiKey) return false;
-    const wav = await fetchDirectGeminiAudio(clean.slice(0, 600), voiceId, apiKey);
-    if (!wav) return false;
-    const audio = new Audio(`data:audio/wav;base64,${wav}`);
-    audio.playbackRate = Math.min(1.25, Math.max(0.75, options.rate || 1));
-    currentAudio = audio;
-    return await new Promise<boolean>(resolve => {
-      audio.onplay = () => options.onStart?.();
-      audio.onended = () => { if (currentAudio === audio) currentAudio = null; options.onEnd?.(); resolve(true); };
-      audio.onerror = () => { if (currentAudio === audio) currentAudio = null; resolve(false); };
-      audio.play().catch(() => resolve(false));
-    });
+export function clearCloudCache(): void {
+  for (const url of audioCache.values()) {
+    try {
+      URL.revokeObjectURL(url);
+    } catch {}
   }
+  audioCache.clear();
+  inFlight.clear();
 }

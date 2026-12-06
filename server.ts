@@ -491,13 +491,20 @@ Return ONLY valid JSON:
       const cacheKey = `${String(voice || 'Kore')}::${String(text).trim().slice(0, 600)}`;
       const cached = ttsCache.get(cacheKey);
       if (cached && Date.now() - cached.at < 3_600_000) {
-        return res.json({ audioBase64: cached.audioBase64, mimeType: cached.mimeType, voice: cached.voice, cached: true });
+        return res.json({
+          audioBase64: cached.audioBase64,
+          mimeType: cached.mimeType,
+          voice: cached.voice,
+          cached: true,
+          ms: 1
+        });
       }
       const { synthesizeSpeech } = await import('./server/buddy/buddy.tts');
       const audio = await synthesizeSpeech({
         text: String(text).slice(0, 600),
         voice: String(voice || 'Kore'),
         language: language === 'pl' ? 'pl' : 'en',
+        quality: req.body?.quality === 'best' ? 'best' : 'fast',
         apiKey: effectiveKey
       });
       if (ttsCache.size > 50) ttsCache.clear();

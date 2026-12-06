@@ -91,7 +91,10 @@ export async function synthesizeSpeech(params: {
   voice: string;
   language?: 'en' | 'pl';
   apiKey: string;
-}): Promise<{ audioBase64: string; mimeType: string; voice: string }> {
+  /** 'fast' favours Flash-Lite (lowest latency), 'best' starts at Flash TTS. */
+  quality?: 'fast' | 'best';
+}): Promise<{ audioBase64: string; mimeType: string; voice: string; ms: number; model: string }> {
+  const startedAt = Date.now();
   const text = String(params.text || '').trim().slice(0, 600);
   if (!text) throw new Error('EMPTY_TEXT');
 
@@ -101,7 +104,12 @@ export async function synthesizeSpeech(params: {
 
   let lastError: unknown = null;
 
-  for (const model of ['gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts']) {
+  const chain =
+    params.quality === 'best'
+      ? ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gemini-3.1-flash-tts-preview']
+      : ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview'];
+
+  for (const model of chain) {
     try {
       const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
         method: 'POST',
@@ -144,7 +152,9 @@ export async function synthesizeSpeech(params: {
       return {
         audioBase64: isWav ? base64 : pcmToWav(buffer).toString('base64'),
         mimeType: 'audio/wav',
-        voice
+        voice,
+        ms: Date.now() - startedAt,
+        model
       };
     } catch (error) {
       lastError = error;

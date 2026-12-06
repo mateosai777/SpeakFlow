@@ -253,7 +253,8 @@ export const MultilingualVoiceSection: React.FC<Props> = () => {
                 });
                 const data = await response.json().catch(() => ({}));
                 if (response.ok && data?.audioBase64) {
-                  setCloudStatus({ state: 'ok', text: 'Głosy chmurowe działają.' });
+                  const timing = data?.cached ? 'cache' : `${data?.ms ?? '?'} ms`;
+                  setCloudStatus({ state: 'ok', text: `Głosy chmurowe działają (${timing}).` });
                 } else {
                   const raw = String(data?.message || data?.error || `Błąd ${response.status}`);
                   // The upstream body is JSON; show only the human sentence.

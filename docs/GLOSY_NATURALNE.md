@@ -106,6 +106,16 @@ W bloku „Głosy chmurowe Gemini" jest przycisk **„Sprawdź dostępność"**:
 | klucz nieprawidłowy | „API key not valid. Please pass a valid API key." |
 | działa | „Głosy chmurowe działają." |
 
+## 3b. Opóźnienia (3.40.0)
+
+| Mechanizm | Efekt |
+|---|---|
+| **Prefetch** | kolejne fragmenty (do 2) są zamawiane **równolegle** z pierwszym; w teście oba żądania startują w tej samej milisekundzie |
+| **Cache audio (LRU 40)** | powtórka tego samego zdania = **0 żądań sieciowych** (zweryfikowane) |
+| **Flash-Lite domyślnie** | `quality:'fast'` startuje od `gemini-3.8-flash-lite-tts`; `'best'` od `gemini-3.8-flash-tts` (np. odsłuch w Ustawieniach) |
+| **Blob zamiast data-URI** | brak dekodowania base64 przy każdym `play()`, szybszy start |
+| **Pomiar** | odpowiedź `/api/tts` zawiera `ms` i `cached`; „Sprawdź dostępność" pokazuje czas |
+
 ## 4. Ograniczenia
 
 - Głosy chmurowe wymagają internetu i klucza Gemini; w APK bez sieci wracają do systemowych.

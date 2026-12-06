@@ -7,6 +7,14 @@ Legenda: `[x]` wdrożone i zweryfikowane, `[~]` wdrożone, wymaga testu na urzą
 
 ---
 
+## 3.40.0 — opóźnienia głosów chmurowych
+
+- [x] **Prefetch 2 fragmentów** — żądania PL/EN lecą równolegle (test: oba `fetch` w tej samej ms), zamiast czekać na koniec odtwarzania.
+- [x] **Cache audio LRU 40** (object URL) — powtórka zdania nie wysyła żadnego żądania (zweryfikowane).
+- [x] **Tryb `fast`** — `gemini-3.8-flash-lite-tts` pierwszy, `best` dla odsłuchu w Ustawieniach.
+- [x] **Blob URL + `preload=auto`** — szybszy start odtwarzania niż data-URI.
+- [x] **Pomiar**: `/api/tts` zwraca `ms`, `cached`; przycisk „Sprawdź dostępność" pokazuje czas.
+
 ## 3.39.0 — głosy chmurowe Gemini naprawione (Interactions API)
 
 - [x] **Właściwy endpoint**: `POST /v1beta/interactions` zamiast `models.generateContent` — wcześniej Google odrzucało `speechConfig` (`Unknown name "speechConfig" at 'generation_config'`), przez co głosy chmurowe były niedostępne.

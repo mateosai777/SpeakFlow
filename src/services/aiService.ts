@@ -5,7 +5,7 @@ import {
   isPolishPresetId
 } from './voiceCatalog';
 import { getVoicePreference } from '../utils/voicePrefs';
-import { speakCloud, stopCloudSpeech } from './cloudTts';
+import { speakCloud, stopCloudSpeech, prefetchCloud } from './cloudTts';
 import { segmentByLanguage, type LanguageSegment, type SegmentLang } from '../utils/languageSegments';
 import { isStandaloneAndroidApk } from '../utils/androidBridge';
 import { verifyGeminiKeyStandalone, verifyGroqKeyStandalone } from './standaloneAiFallback';
@@ -485,6 +485,17 @@ export function speakText(
     if (!finished && myGen === activeSpeakGeneration && !started) finishOnce(false);
   }, 12000);
 
+  // Warm the next fragments immediately: the API answers in ~1-3 s, so a serial
+  // request-per-fragment design leaves a long silence between languages.
+  const prefetchFrom = (from: number) => {
+    for (let j = from; j < Math.min(plan.length, from + 2); j++) {
+      if (plan[j].mode === 'cloud') {
+        void prefetchCloud(plan[j].text, plan[j].voiceId, { quality: 'fast' });
+      }
+    }
+  };
+  prefetchFrom(0);
+
   void (async () => {
     for (let i = 0; i < plan.length; i++) {
       if (finished || myGen !== activeSpeakGeneration) return;
@@ -492,8 +503,10 @@ export function speakText(
       let ok = false;
 
       if (part.mode === 'cloud') {
+        prefetchFrom(i + 1);
         ok = await speakCloud(part.text, part.voiceId, {
           rate,
+          quality: 'fast',
           apiKey: typeof localStorage !== 'undefined' ? localStorage.getItem('fluent_buddy_api_key') || '' : '',
           onStart: markStarted
         });
