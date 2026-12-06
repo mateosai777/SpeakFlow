@@ -62,6 +62,10 @@ Testy: `scripts/validate-p4.ts` (10 sprawdzeń).
 | głos systemowy dostępny | lokalny (PL lub EN) |
 | brak głosu EN i brak klucza | lokalny z `lang=en-US` — jedyne możliwe, ale dodany warning w Ustawieniach |
 
+W APK (brak `/api`) głosy chmurowe idą **bezpośrednio do Gemini** z kluczem użytkownika; jeśli
+połączenie zawiedzie, aplikacja wraca do głosu systemowego. Przypisanie obiektu głosu z innego
+realm (WebView/iframe) jest chronione `try/catch` — silnik dostaje `lang`, a nie wyjątek.
+
 Weryfikacja planu (podstawione listy głosów, wydanie 3.38.0):
 
 | Głosy na urządzeniu | Plan |

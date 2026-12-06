@@ -289,7 +289,12 @@ function buildUtterance(
   utterance.lang = polish ? (selectedVoice?.lang || 'pl-PL') : selectedVoice?.lang || lang;
 
   if (selectedVoice) {
-    utterance.voice = selectedVoice;
+    try {
+      utterance.voice = selectedVoice;
+    } catch {
+      // A voice object from another realm (WebView/iframe) cannot be assigned;
+      // the lang hint below still lets the engine pick the right speaker.
+    }
   }
 
   return utterance;
@@ -465,7 +470,11 @@ export function speakText(
       };
       utterance.onend = () => resolve(true);
       utterance.onerror = () => resolve(false);
-      window.speechSynthesis.speak(utterance);
+      try {
+        window.speechSynthesis.speak(utterance);
+      } catch {
+        resolve(false);
+      }
     });
 
   // Watchdog: a stuck engine must not freeze the UI forever.

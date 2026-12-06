@@ -7,6 +7,13 @@ Legenda: `[x]` wdrożone i zweryfikowane, `[~]` wdrożone, wymaga testu na urzą
 
 ---
 
+## 3.38.1 — TTS w APK bez /api + odporność na obce obiekty głosu
+
+- [x] **APK: bezpośrednie Gemini TTS** — gdy `/api/tts` nie istnieje (`file://`), klient woła `generativelanguage` z kluczem użytkownika i sam składa WAV z PCM.
+- [x] **`try/catch` na `utterance.voice`** — głos z innego realm (WebView/iframe) nie przerywa już sekwencji (wykryty `TypeError` w teście).
+- [x] **`try/catch` wokół `speechSynthesis.speak`** — błąd silnika kończy fragment, zamiast wywalać pętlę.
+- [x] **Weryfikacja**: `He said: dzień dobry.` → `en-US` + `pl-PL`, zero odrzuconych obietnic; `Powtórz po mnie: …` → `pl-PL` + `en-US`.
+
 ## 3.38.0 — lektor nie czyta już obcym językiem (fallback chmurowy)
 
 - [x] **`buildSpeechPlan()`** — per fragment: wybrany głos `gemini:`, lokalny, albo chmura, gdy brak głosu EN na urządzeniu (i jest klucz).
