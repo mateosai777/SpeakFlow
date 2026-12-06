@@ -35,6 +35,7 @@ export const MultilingualVoiceSection: React.FC<Props> = () => {
     pl: getVoicePreference('pl')
   });
   const [search, setSearch] = useState('');
+  const [cloudStatus, setCloudStatus] = useState<{ state: 'idle' | 'checking' | 'ok' | 'error'; text?: string }>({ state: 'idle' });
 
   const refresh = useCallback(() => setVersion(v => v + 1), []);
 
@@ -234,6 +235,55 @@ export const MultilingualVoiceSection: React.FC<Props> = () => {
             </button>
           </div>
         ))}
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <button
+            type="button"
+            onClick={async () => {
+              const key = (typeof localStorage !== 'undefined' && localStorage.getItem('fluent_buddy_api_key')) || '';
+              if (!key) {
+                setCloudStatus({ state: 'error', text: 'Brak klucza Gemini — dodaj go w sekcji „Gemini API" powyżej.' });
+                return;
+              }
+              setCloudStatus({ state: 'checking' });
+              try {
+                const response = await fetch('/api/tts', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ text: 'Test', voice: 'Kore', apiKey: key })
+                });
+                const data = await response.json().catch(() => ({}));
+                if (response.ok && data?.audioBase64) {
+                  setCloudStatus({ state: 'ok', text: 'Głosy chmurowe działają.' });
+                } else {
+                  const raw = String(data?.message || data?.error || `Błąd ${response.status}`);
+                  // The upstream body is JSON; show only the human sentence.
+                  const pretty = raw.match(/"message"\s*:\s*"([^"]{5,200})"/)?.[1]
+                    || raw.replace(/^HTTP_\d+:\s*/, '').slice(0, 200);
+                  setCloudStatus({ state: 'error', text: pretty });
+                }
+              } catch (error) {
+                setCloudStatus({ state: 'error', text: String((error as any)?.message || 'Brak połączenia z serwerem.') });
+              }
+            }}
+            className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-[11px] font-semibold cursor-pointer"
+          >
+            Sprawdź dostępność
+          </button>
+          {cloudStatus.state !== 'idle' && (
+            <span
+              className={`text-[10px] leading-relaxed ${
+                cloudStatus.state === 'ok'
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : cloudStatus.state === 'error'
+                  ? 'text-rose-600 dark:text-rose-400'
+                  : 'text-slate-500'
+              }`}
+            >
+              {cloudStatus.state === 'checking' ? 'Sprawdzam…' : cloudStatus.text}
+            </span>
+          )}
+        </div>
+
         <p className="text-[10px] text-slate-500 leading-relaxed">
           Głosy chmurowe są stałe jakościowo (Gemini TTS), ale zużywają klucz API. Bez klucza aplikacja
           wraca do głosu systemowego.

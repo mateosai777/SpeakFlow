@@ -1,12 +1,29 @@
 /**
  * Cloud TTS via Gemini (prebuilt voices).
  *
- * System voices are free but vary wildly per device; Gemini prebuilt voices are
- * natural and identical everywhere. They need a Gemini API key (the app already
- * uses one for chat), so this is opt-in per language in Settings.
+ * Gemini 3.x TTS is served by the Interactions API (`POST /v1beta/interactions`),
+ * not `models.generateContent` — the old payload was rejected with
+ * `Unknown name "speechConfig" at 'generation_config'`. Unary interactions return
+ * a complete WAV file, so no PCM header has to be assembled here.
  */
 
-import { createGeminiClient } from './model-quota';
+function pickVoice(voice: string): string {
+  return CLOUD_VOICES.some(v => v.id === voice) ? voice : 'Kore';
+}
+
+/** Collects base64 audio from an interactions response. */
+function extractAudio(payload: any): string | null {
+  const steps = Array.isArray(payload?.steps) ? payload.steps : [];
+  for (const step of steps) {
+    const contents = Array.isArray(step?.content) ? step.content : [];
+    for (const part of contents) {
+      if (part?.type === 'audio' && typeof part?.data === 'string') return part.data;
+      if (typeof part?.data === 'string' && part.data.length > 200) return part.data;
+    }
+  }
+  const direct = payload?.output_audio?.data;
+  return typeof direct === 'string' ? direct : null;
+}
 
 /** 30 prebuilt Gemini voices (all multilingual). */
 export const CLOUD_VOICES = [
@@ -78,42 +95,61 @@ export async function synthesizeSpeech(params: {
   const text = String(params.text || '').trim().slice(0, 600);
   if (!text) throw new Error('EMPTY_TEXT');
 
-  const voice = CLOUD_VOICES.some(v => v.id === params.voice) ? params.voice : 'Kore';
-  const ai = createGeminiClient(params.apiKey);
+  const voice = pickVoice(params.voice);
+  const apiKey = String(params.apiKey || '').trim();
+  if (!apiKey) throw new Error('BRAK_KLUCZA');
 
-  // Model names move fast; fall back down the chain instead of failing speech.
-  const models = ['gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts'];
-  let response: any = null;
-  let lastError: any = null;
+  let lastError: unknown = null;
 
-  for (const model of models) {
+  for (const model of ['gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts']) {
     try {
-      response = await ai.models.generateContent({
-        model,
-        contents: [{ role: 'user', parts: [{ text }] }],
-        config: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } }
-          }
-        }
+      const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey
+        },
+        body: JSON.stringify({
+          model,
+          input: [
+            {
+              type: 'user_input',
+              content: [{ type: 'text', text }]
+            }
+          ],
+          response_format: { type: 'audio' },
+          generation_config: { speech_config: [{ voice }] }
+        })
       });
-      break;
+
+      const payload: any = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const message = String(
+          payload?.error?.message || payload?.message || JSON.stringify(payload).slice(0, 300)
+        );
+        lastError = new Error(`HTTP_${response.status}: ${message}`);
+        // Wrong model → try the next one; bad key/quota → stop immediately.
+        if (/API key|API_KEY|PERMISSION|quota|RESOURCE_EXHAUSTED|BILLING/i.test(message)) break;
+        continue;
+      }
+
+      const base64 = extractAudio(payload);
+      if (!base64) {
+        lastError = new Error('NO_AUDIO');
+        continue;
+      }
+
+      const buffer = Buffer.from(base64, 'base64');
+      const isWav = buffer.subarray(0, 4).toString('ascii') === 'RIFF';
+      return {
+        audioBase64: isWav ? base64 : pcmToWav(buffer).toString('base64'),
+        mimeType: 'audio/wav',
+        voice
+      };
     } catch (error) {
       lastError = error;
-      const message = String((error as any)?.message || '');
-      const retryable = /not found|404|INVALID_ARGUMENT|unsupported|not supported/i.test(message);
-      if (!retryable) throw error;
     }
   }
 
-  if (!response) throw lastError || new Error('TTS_FAILED');
-
-  const parts = response.candidates?.[0]?.content?.parts || [];
-  const inline = (parts as any[]).find((p: any) => p.inlineData?.data)?.inlineData;
-  if (!inline?.data) throw new Error('NO_AUDIO');
-
-  const pcm = Buffer.from(inline.data, 'base64');
-  const wav = pcmToWav(pcm);
-  return { audioBase64: wav.toString('base64'), mimeType: 'audio/wav', voice };
+  throw lastError instanceof Error ? lastError : new Error('TTS_FAILED');
 }

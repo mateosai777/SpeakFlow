@@ -13,6 +13,12 @@ Stan: **3.34.0 (build 343)**.
 
 Modele TTS z fallbackiem: `gemini-3.8-flash-tts` → `gemini-3.1-flash-tts-preview` → `gemini-2.5-flash-preview-tts`.
 
+> **Ważne (3.39.0):** Gemini 3.x TTS obsługuje **Interactions API** (`POST /v1beta/interactions`), a nie
+> `models.generateContent`. Poprzednia wersja wysyłała `speechConfig` do `generation_config` i Google
+> odrzucało żądanie (`Unknown name "speechConfig"`), dlatego głosy chmurowe były „niedostępne".
+> Teraz używamy `model` + `input` + `response_format:{type:"audio"}` + `generation_config.speech_config:[{voice}]`,
+> a odpowiedź to gotowy WAV (`steps[].content[].data`).
+
 ## 2. Jak wybrać
 
 Ustawienia → **„Głosy wielojęzyczne: EN i PL"**:
@@ -89,6 +95,16 @@ Ustawienia → **„AI Buddy: osobowości, korekta i CEFR"** → pierwsze pole *
 
 Ten sam wybór jest też dostępny w panelu AI Buddy (karty osobowości) i w sekcji „Osobowość & Prompt dla AI Buddy".
 Edytujesz tam prompt każdej osobowości — zmiana nie wymaga restartu.
+
+## 3a. Diagnostyka w Ustawieniach
+
+W bloku „Głosy chmurowe Gemini" jest przycisk **„Sprawdź dostępność"**:
+
+| Sytuacja | Komunikat |
+|---|---|
+| brak klucza | „Brak klucza Gemini — dodaj go w sekcji Gemini API" |
+| klucz nieprawidłowy | „API key not valid. Please pass a valid API key." |
+| działa | „Głosy chmurowe działają." |
 
 ## 4. Ograniczenia
 

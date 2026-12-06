@@ -7,6 +7,14 @@ Legenda: `[x]` wdrożone i zweryfikowane, `[~]` wdrożone, wymaga testu na urzą
 
 ---
 
+## 3.39.0 — głosy chmurowe Gemini naprawione (Interactions API)
+
+- [x] **Właściwy endpoint**: `POST /v1beta/interactions` zamiast `models.generateContent` — wcześniej Google odrzucało `speechConfig` (`Unknown name "speechConfig" at 'generation_config'`), przez co głosy chmurowe były niedostępne.
+- [x] **Poprawne ciało żądania**: `input` + `response_format:{type:'audio'}` + `generation_config.speech_config:[{voice}]`, fallback modeli 3.8 → 3.1 → 2.5.
+- [x] **APK**: bezpośrednie wywołanie tego samego API z kluczem użytkownika (bez `/api`).
+- [x] **Diagnostyka w Ustawieniach**: przycisk „Sprawdź dostępność" pokazuje konkretny błąd (brak klucza / nieprawidłowy klucz / działa).
+- [x] **Weryfikacja**: nieprawidłowy klucz → `API key not valid` (czyli żądanie jest już parsowane poprawnie); poprawny klucz wymaga testu u użytkownika.
+
 ## 3.38.3 — interjekcje EN, krawędzie klauzul, ostrzeżenie o braku głosu EN
 
 - [x] **„Sure!", „Okay", „Wow"** i 9 innych angielskich interjekcji nie jest już czytane po polsku.

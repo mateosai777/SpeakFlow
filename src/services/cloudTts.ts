@@ -10,6 +10,23 @@ import { isStandaloneAndroidApk } from '../utils/androidBridge';
 
 let currentAudio: HTMLAudioElement | null = null;
 
+export interface CloudSpeakOptions {
+  apiKey?: string;
+  rate?: number;
+  onStart?: () => void;
+  onEnd?: () => void;
+}
+
+export function stopCloudSpeech(): void {
+  if (currentAudio) {
+    try {
+      currentAudio.pause();
+      currentAudio.src = '';
+    } catch {}
+    currentAudio = null;
+  }
+}
+
 /** Wraps 16-bit mono 24 kHz PCM into WAV (Gemini returns raw PCM). */
 function pcmToWavBase64(pcmBase64: string): string {
   const binary = atob(pcmBase64);
@@ -48,24 +65,42 @@ async function fetchDirectGeminiAudio(text: string, voice: string, apiKey: strin
   const models = ['gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts'];
   for (const model of models) {
     try {
-      const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts: [{ text }] }],
-            generationConfig: {
-              responseModalities: ['AUDIO'],
-              speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } }
-            }
-          })
-        }
-      );
+      // Gemini 3.x TTS is an Interaction, not generateContent.
+      const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey
+        },
+        body: JSON.stringify({
+          model,
+          input: [{ type: 'user_input', content: [{ type: 'text', text }] }],
+          response_format: { type: 'audio' },
+          generation_config: { speech_config: [{ voice }] }
+        })
+      });
       if (!response.ok) continue;
       const data = await response.json();
-      const inline = data?.candidates?.[0]?.content?.parts?.find((p: any) => p.inlineData?.data)?.inlineData;
-      if (inline?.data) return pcmToWavBase64(inline.data);
+      const steps = Array.isArray(data?.steps) ? data.steps : [];
+      let base64: string | null = null;
+      for (const step of steps) {
+        for (const part of step?.content || []) {
+          if (typeof part?.data === 'string' && part.data.length > 200) {
+            base64 = part.data;
+            break;
+          }
+        }
+        if (base64) break;
+      }
+      if (!base64) {
+        const direct = data?.output_audio?.data;
+        if (typeof direct === 'string') base64 = direct;
+      }
+      if (!base64) continue;
+
+      // Unary interactions return a finished WAV; raw PCM still needs a header.
+      const head = atob(base64.slice(0, 8));
+      return head.startsWith('RIFF') ? base64 : pcmToWavBase64(base64);
     } catch {
       continue;
     }
@@ -73,27 +108,6 @@ async function fetchDirectGeminiAudio(text: string, voice: string, apiKey: strin
   return null;
 }
 
-export function stopCloudSpeech(): void {
-  if (currentAudio) {
-    try {
-      currentAudio.pause();
-      currentAudio.src = '';
-    } catch {}
-    currentAudio = null;
-  }
-}
-
-export interface CloudSpeakOptions {
-  apiKey?: string;
-  rate?: number;
-  onStart?: () => void;
-  onEnd?: () => void;
-}
-
-/**
- * @returns true when cloud audio actually started playing (false → caller should
- * fall back to the local speech synthesis).
- */
 export async function speakCloud(
   text: string,
   voiceId: string,
