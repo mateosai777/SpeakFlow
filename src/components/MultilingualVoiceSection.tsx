@@ -182,7 +182,7 @@ export const MultilingualVoiceSection: React.FC<Props> = () => {
               <p className="text-[10px] text-amber-700 dark:text-amber-300 leading-relaxed">
                 {lang === 'pl'
                   ? 'Brak polskich głosów w systemie. Android: Ustawienia → Język → Syntezator mowy → zainstaluj dane głosowe (polski). Windows: Ustawienia → Czas i język → Mowa → Dodaj głosy.'
-                  : 'Brak angielskich głosów w systemie. Zainstaluj pakiet mowy w ustawieniach systemu.'}
+                  : 'Brak angielskiego głosu — polski lektor przeczyta angielskie zwroty niezrozumiale. Zainstaluj pakiet EN albo wybierz „Głosy chmurowe Gemini" powyżej (wymaga klucza).'}
               </p>
             )}
           </div>

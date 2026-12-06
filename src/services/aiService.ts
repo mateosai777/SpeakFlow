@@ -188,6 +188,10 @@ export function primeVoicesCache(): void {
   window.speechSynthesis.addEventListener?.('voiceschanged', refresh);
 }
 
+export function resetVoiceCache(): void {
+  cachedVoices = [];
+}
+
 function getVoicesCached(): SpeechSynthesisVoice[] {
   if (cachedVoices.length > 0) return cachedVoices;
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
@@ -360,6 +364,46 @@ export function buildSpeechParts(text: string): Array<{ text: string; lang: Segm
   return parts;
 }
 
+export interface SpeechPart {
+  text: string;
+  lang: SegmentLang;
+  mode: 'local' | 'cloud';
+  voiceId: string;
+}
+
+/**
+ * Chooses the engine per fragment. Local is preferred; cloud is used when the
+ * user picked a `gemini:` voice, or when the device simply has no voice for that
+ * language — otherwise English text falls back to the Polish default voice and
+ * becomes unintelligible.
+ */
+export function buildSpeechPlan(
+  text: string,
+  accent: 'american' | 'british',
+  rate: number,
+  voiceURI: string,
+  pitch: number | undefined,
+  allowCloud = true
+): SpeechPart[] {
+  const parts = buildSpeechParts(text);
+  const voices = getVoicesCached();
+  const apiKey = typeof localStorage !== 'undefined' ? localStorage.getItem('fluent_buddy_api_key') || '' : '';
+  const hasVoice = (lang: SegmentLang) =>
+    voices.some(v => String(v.lang || '').toLowerCase().replace('_', '-').startsWith(lang));
+
+  return parts.map(part => {
+    const pref = getVoicePreference(part.lang);
+    const cloudPref = pref.startsWith('gemini:') ? pref.slice('gemini:'.length) : '';
+    const localMissing = !hasVoice(part.lang);
+    const useCloud = allowCloud && (Boolean(cloudPref) || (localMissing && Boolean(apiKey)));
+    return {
+      ...part,
+      mode: useCloud ? ('cloud' as const) : ('local' as const),
+      voiceId: cloudPref || (part.lang === 'pl' ? 'Kore' : 'Kore')
+    };
+  });
+}
+
 export function speakText(
   text: string,
   accent: 'american' | 'british' = 'american',
@@ -382,122 +426,91 @@ export function speakText(
 
   stopSpeaking();
   const myGen = activeSpeakGeneration;
-  const polish = isPolishSpeechText(cleanText);
+  const plan = buildSpeechPlan(cleanText, accent, rate, voiceURI, pitch, allowCloud);
 
-  // Cloud voice (gemini:<Voice>) — natural on every device. Falls back to the
-  // system voice when there is no key, no quota or no network.
-  const cloudPref = polish ? getVoicePreference('pl') : getVoicePreference('en');
-  if (allowCloud && cloudPref.startsWith('gemini:')) {
-    const voiceId = cloudPref.slice('gemini:'.length) || 'Kore';
-    callbacks?.onStart?.();
-    void speakCloud(cleanText, voiceId, {
-      rate,
-      apiKey: typeof localStorage !== 'undefined' ? localStorage.getItem('fluent_buddy_api_key') || '' : '',
-      onEnd: callbacks?.onEnd
-    }).then(started => {
-      if (!started && myGen === activeSpeakGeneration) {
-        speakText(text, accent, rate, '', pitch, callbacks, false);
-      }
-    });
-    return;
-  }
-
-  // Speak each language with its own voice: a Polish narrator reading an English
-  // phrase is unintelligible (and vice versa). Polish chunks keep the prosody
-  // split; English chunks stay whole.
-  const parts = buildSpeechParts(cleanText);
-  const utterances = parts
-    .map(part => buildUtterance(part.text, accent, rate, voiceURI, pitch, part.lang))
-    .filter(Boolean);
-  if (utterances.length === 0) {
+  if (plan.length === 0) {
     callbacks?.onEnd?.();
     return;
   }
-  activeUtterance = utterances[0];
+
+  // Debug/testing hook: shows which engine + voice each fragment would use.
+  (window as any).__speakFlowLastPlan = plan.map(p => ({ text: p.text, lang: p.lang, mode: p.mode, voiceId: p.voiceId }));
 
   let finished = false;
   let started = false;
+
   const finishOnce = (isErr = false) => {
     if (finished || myGen !== activeSpeakGeneration) return;
     finished = true;
     clearActiveTimers();
     activeUtterance = null;
-    if (isErr) {
-      callbacks?.onError?.();
-    }
+    if (isErr) callbacks?.onError?.();
     callbacks?.onEnd?.();
   };
 
-  const wordCount = cleanText.split(/\s+/).filter(Boolean).length;
-  const scheduleSpeakingWatchdog = () => {
-    clearActiveTimers();
-    const maxExpectedMs = Math.max(
-      7000,
-      Math.round((wordCount * 1050) / Math.max(0.6, utterances[0]?.rate || 0.9)) +
-        5000 +
-        utterances.length * 400
-    );
-    activeSafetyTimer = setTimeout(() => {
-      if (finished || myGen !== activeSpeakGeneration) return;
-      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
-        activeSafetyTimer = setTimeout(() => finishOnce(false), 3000);
-      } else {
-        finishOnce(false);
-      }
-    }, maxExpectedMs);
+  const markStarted = () => {
+    if (started) return;
+    started = true;
+    callbacks?.onStart?.();
   };
 
-  const playAt = (index: number) => {
-    if (finished || myGen !== activeSpeakGeneration) return;
-    const utterance = utterances[index];
-    if (!utterance) {
-      finishOnce(false);
-      return;
-    }
-    activeUtterance = utterance;
+  const speakLocal = (part: SpeechPart) =>
+    new Promise<boolean>(resolve => {
+      const utterance = buildUtterance(part.text, accent, rate, voiceURI, pitch, part.lang);
+      if (!utterance) return resolve(false);
+      activeUtterance = utterance;
+      utterance.onstart = () => {
+        if (myGen !== activeSpeakGeneration) return;
+        markStarted();
+      };
+      utterance.onend = () => resolve(true);
+      utterance.onerror = () => resolve(false);
+      window.speechSynthesis.speak(utterance);
+    });
 
-    utterance.onstart = () => {
-      if (myGen !== activeSpeakGeneration) return;
-      if (!started) {
-        started = true;
-        callbacks?.onStart?.();
-        scheduleSpeakingWatchdog();
-      }
-    };
-    utterance.onend = () => {
-      if (finished || myGen !== activeSpeakGeneration) return;
-      if (index + 1 < utterances.length) {
-        // 160 ms between languages (voice change needs a beat), 120 ms between
-        // Polish sentences, seamless inside an English run.
-        const nextLang = parts[index + 1]?.lang;
-        const pause = nextLang && nextLang !== parts[index]?.lang ? 160 : parts[index]?.lang === 'pl' ? 120 : 0;
-        setTimeout(() => playAt(index + 1), pause);
-      } else {
-        finishOnce(false);
-      }
-    };
-    utterance.onerror = () => finishOnce(true);
-
-    window.speechSynthesis.speak(utterance);
-  };
-
-  // Initial startup watchdog (generous 8s in case the voice engine takes a moment)
+  // Watchdog: a stuck engine must not freeze the UI forever.
   activeSafetyTimer = setTimeout(() => {
-    if (finished || myGen !== activeSpeakGeneration) return;
-    if (!window.speechSynthesis.speaking) {
-      finishOnce(false);
-    } else {
-      scheduleSpeakingWatchdog();
-    }
-  }, 8000);
+    if (!finished && myGen === activeSpeakGeneration && !started) finishOnce(false);
+  }, 12000);
 
-  playAt(0);
+  void (async () => {
+    for (let i = 0; i < plan.length; i++) {
+      if (finished || myGen !== activeSpeakGeneration) return;
+      const part = plan[i];
+      let ok = false;
+
+      if (part.mode === 'cloud') {
+        ok = await speakCloud(part.text, part.voiceId, {
+          rate,
+          apiKey: typeof localStorage !== 'undefined' ? localStorage.getItem('fluent_buddy_api_key') || '' : '',
+          onStart: markStarted
+        });
+      }
+      // Cloud failed (no key, quota, offline) or not planned → local engine.
+      if (!ok) {
+        ok = await speakLocal(part);
+        if (ok) markStarted();
+      }
+      if (!ok) continue;
+
+      const next = plan[i + 1];
+      if (next) {
+        const gap = next.lang !== part.lang ? 160 : part.lang === 'pl' ? 120 : 0;
+        await new Promise(r => setTimeout(r, gap));
+      }
+    }
+    finishOnce(false);
+  })();
 }
 
 // Debug hook: lets tests (and the browser console) verify which voice is used
 // for each fragment without shipping a separate API.
 if (typeof window !== 'undefined') {
   (window as any).__speakFlowSpeakText = speakText;
+  (window as any).__speakFlowResetVoices = resetVoiceCache;
+  (window as any).__speakFlowVoiceLangs = () => getVoicesCached().map(v => String(v.lang));
+  // Chrome fires this when the user installs a language pack at runtime.
+  window.speechSynthesis?.addEventListener?.('voiceschanged', resetVoiceCache);
 }
 
 export interface StreamingSpeaker {

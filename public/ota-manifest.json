@@ -1,14 +1,14 @@
 {
-  "version": "3.37.0",
-  "buildNumber": 349,
-  "builtAt": "2026-12-06T14:51:38.570Z",
-  "commitHash": "705b244",
+  "version": "3.38.0",
+  "buildNumber": 350,
+  "builtAt": "2026-12-06T15:08:36.823Z",
+  "commitHash": "4e79767",
   "githubRepo": "mateosai777/SpeakFlow",
   "githubBranch": "main",
   "files": [
     {
       "path": "SpeakFlow-Android.apk.idsig",
-      "sha256": "88cec9b67735e40fa59c13ffa4628faee8cad5f6cf57a54c411a27c485a15bba",
+      "sha256": "c93ed5208c6c011d8b8cfe0ecf13613d76fbcb8a884dc53510cd9e4e8c9a8ef1",
       "size": 22005
     },
     {
@@ -22,39 +22,39 @@
       "size": 11064
     },
     {
-      "path": "assets/AiBuddyView-CFOk1X_4.js",
-      "sha256": "87959c39c9184a4b17aace9acac9cd7b279425c11294b460e542e4f291e0ac50",
+      "path": "assets/AiBuddyView-CUdeW-HS.js",
+      "sha256": "1aae8a94856d08ff0843419862d244f4aef7a6021751e221fa85bb471149cc27",
       "size": 62671
     },
     {
-      "path": "assets/AnalyticsView-jFAFWyVG.js",
-      "sha256": "b00986d0ad37b2a6153959c249d712fd1d6187a786f1aae7c4c25f594c1dbe7c",
+      "path": "assets/AnalyticsView-CjH8Fy1c.js",
+      "sha256": "fda498cdec48a6fbc2a3747776b4f8bea84855832cd6ff8d13831361ee62a907",
       "size": 46754
     },
     {
-      "path": "assets/CustomTopicsView-D7Gujx_a.js",
-      "sha256": "7052464bb2b81902cd1fc3355708c91c3d180e6f83027843f61ac9f47fc13bc8",
+      "path": "assets/CustomTopicsView-CxqawmBs.js",
+      "sha256": "b22f518b1f91f3172cfceac7783322d3f292a1bf343233913b54c11858ec0c70",
       "size": 8612
     },
     {
-      "path": "assets/ScenariosView-CwEIy0KF.js",
-      "sha256": "16058cd0f01a9ceef67e59287b94e4dcfa5980b7e91ea41651fc3c8f49e70a90",
+      "path": "assets/ScenariosView-DgkaM3WK.js",
+      "sha256": "54d4b028f2a3ced26796ca564ed11ff6486ae73ae152de1ae98019186c746a60",
       "size": 21010
     },
     {
-      "path": "assets/SettingsView-BMFOTu6x.js",
-      "sha256": "0eb7cd8b429d7e5185a10987c40dc95b4fe2ea5cee53118bbe721baf9decbaaa",
-      "size": 159755
+      "path": "assets/SettingsView-BlMQMR5u.js",
+      "sha256": "b8597603093fa3610288da40803c6f64015dc3e1cfe9f4a0dc45fc2382ad0fde",
+      "size": 159843
     },
     {
-      "path": "assets/analysis-Ce2zXw1T.js",
-      "sha256": "1825e101106b3406562979ce9de475e1a6030e7c37e51acdcd7ad27f093f19f0",
+      "path": "assets/analysis-D6eDLv61.js",
+      "sha256": "2b4fa75d9257db993ce1decd34c663782fecc0469fdd7041dcbdcda7e870ea91",
       "size": 13087
     },
     {
-      "path": "assets/index-BS-lNe46.js",
-      "sha256": "83780b85dc906e32cf6f090d7a3c248a5eaa11c515a6b559bf9c88b7834e36be",
-      "size": 813127
+      "path": "assets/index-CSxK0dmI.js",
+      "sha256": "1090b7383660add9ba7b48796be822e6ccf181583f92123e47fd5fdbab5cb674",
+      "size": 813438
     },
     {
       "path": "assets/index-DHEZoTQV.css",
@@ -62,13 +62,13 @@
       "size": 124629
     },
     {
-      "path": "assets/sliders-vertical-vdDkP10I.js",
-      "sha256": "b81b933952209fb761fbc449217be9dab30c9af40fbca845c7756a045da118d9",
+      "path": "assets/sliders-vertical-6keI_JS2.js",
+      "sha256": "8d0f5258dd041517bb97cdf02b12375f6f3b09c138241fe9d7237201d940af37",
       "size": 944
     },
     {
-      "path": "assets/teachers-CmcmD01d.js",
-      "sha256": "d5e4938f90be5a978408a9f79051028b8b1d2fea3005bb97047eef0e5862128a",
+      "path": "assets/teachers-BdSxSOAD.js",
+      "sha256": "1f6a5659689ad11daa8329a0d2d493d007156e504b79ceb5e8c3d2e503684b51",
       "size": 3709
     },
     {
@@ -83,7 +83,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "a3d1a07b9f418a9120defb8c6096182dc6194702def21e6e119a8f8665499389",
+      "sha256": "8d3bd0a61e8cbdbf6c02997c581fc6c4098532cd8d8854d09327e6fcacf0dfe6",
       "size": 1586
     },
     {
@@ -123,12 +123,12 @@
     },
     {
       "path": "sw.js",
-      "sha256": "d42a34606890f79ff81feb27f7b83d5fc079d9f033da08d808819c57bd0b4f4c",
+      "sha256": "2b2c652c1fcfa005393586c64ddd759862cf396e74a1b7fa774a6fca490d43a2",
       "size": 2157
     },
     {
       "path": "twa-manifest.json",
-      "sha256": "5cefab432fa0b0d67cce72c28229b5cf6edeb29b5cc7289d5205a8c5a3b4a9b2",
+      "sha256": "a9d3b5c7a49ab3e4f01b2b6b938fc919b1376bb42901c5c4c5fb4a790143f604",
       "size": 2692
     },
     {

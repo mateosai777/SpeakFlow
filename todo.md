@@ -7,6 +7,14 @@ Legenda: `[x]` wdrożone i zweryfikowane, `[~]` wdrożone, wymaga testu na urzą
 
 ---
 
+## 3.38.0 — lektor nie czyta już obcym językiem (fallback chmurowy)
+
+- [x] **`buildSpeechPlan()`** — per fragment: wybrany głos `gemini:`, lokalny, albo chmura, gdy brak głosu EN na urządzeniu (i jest klucz).
+- [x] **`resetVoiceCache()`** + nasłuch `voiceschanged` — instalacja pakietu mowy działa bez restartu.
+- [x] **Plan odtwarzania** sekwencyjny (cloud/local mix) z przerwami 160/120/0 ms; watchdog 12 s.
+- [x] **Ostrzeżenie w Ustawieniach**, gdy brak głosu EN: polski lektor przeczyta angielski niezrozumiale — zainstaluj pakiet lub wybierz głos chmurowy.
+- [x] **Weryfikacja planu w przeglądarce** dla trzech konfiguracji głosów.
+
 ## 3.37.0 — osobny lektor dla każdego fragmentu (PL/EN)
 
 - [x] **Segmentacja językowa** — `languageSegments.ts`: diakrytyki + słowa funkcyjne; 10 testów w `validate-p4`.

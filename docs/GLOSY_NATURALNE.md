@@ -51,6 +51,25 @@ Przerwa między językami: 160 ms (zmiana głosu), między zdaniami PL 120 ms, w
 Heurystyka: znaki diakrytyczne + lista słów funkcyjnych; brak API, działa offline.
 Testy: `scripts/validate-p4.ts` (10 sprawdzeń).
 
+### Wybór silnika per fragment (3.38.0)
+
+`buildSpeechPlan()` decyduje dla każdego fragmentu:
+
+| Sytuacja | Silnik |
+|---|---|
+| wybrany głos `gemini:<X>` dla danego języka | chmura Gemini |
+| brak jakiegokolwiek głosu EN na urządzeniu **i jest klucz** | chmura Gemini dla fragmentów EN (inaczej polski lektor czytałby angielski) |
+| głos systemowy dostępny | lokalny (PL lub EN) |
+| brak głosu EN i brak klucza | lokalny z `lang=en-US` — jedyne możliwe, ale dodany warning w Ustawieniach |
+
+Weryfikacja planu (podstawione listy głosów, wydanie 3.38.0):
+
+| Głosy na urządzeniu | Plan |
+|---|---|
+| PL + EN | `en → local`, `pl → local` |
+| tylko PL, jest klucz | `en → **cloud** (Kore)`, `pl → local` |
+| tylko PL, brak klucza | `en → local`, `pl → local` (z ostrzeżeniem w Ustawieniach) |
+
 Weryfikacja w przeglądarce (podstawiony silnik mowy, wydanie 3.37.0):
 
 | Tekst | Utterance | Głos |
