@@ -7,6 +7,13 @@ Legenda: `[x]` wdrożone i zweryfikowane, `[~]` wdrożone, wymaga testu na urzą
 
 ---
 
+## 3.38.3 — interjekcje EN, krawędzie klauzul, ostrzeżenie o braku głosu EN
+
+- [x] **„Sure!", „Okay", „Wow"** i 9 innych angielskich interjekcji nie jest już czytane po polsku.
+- [x] **Jednowyrazowa klauzula** (`Sure!`) szuka języka w sąsiedniej klauzuli, zamiast wpadać w język dominujący.
+- [x] **Banner w AI Buddy**: gdy brak głosu EN i brak klucza — jasna informacja, dlaczego angielski brzmi źle + jak to naprawić.
+- [x] **Test odpowiedzi AI Buddy** (`Sure! "I would like…" / Chodziło Ci o…`) → `en`, `pl`, `en`; `validate-p4` 19 sprawdzeń.
+
 ## 3.38.2 — segmentacja języka: naprawione 4 realne błędy
 
 - [x] **Polskie słowa bez diakrytyków** (`lat`, `mieszkam`, `bilet`, `wypowiedz`) nie są już czytane po angielsku — lista PL + reguła „nieznane słowo dziedziczy najbliższego sąsiada".

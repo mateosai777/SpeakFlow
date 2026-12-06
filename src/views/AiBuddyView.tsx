@@ -128,6 +128,28 @@ export const AiBuddyView: React.FC<AiBuddyViewProps> = ({
   const [inputText, setInputText] = useState('');
   const [isListening, setIsListening] = useState(false);
   const [voicePhase, setVoicePhase] = useState<'idle' | 'listening' | 'speaking' | 'transcribing'>('idle');
+  const [englishVoiceMissing, setEnglishVoiceMissing] = useState(false);
+
+  // Explains a real failure mode: without an English voice the engine falls back
+  // to the default (Polish) speaker, so English sentences sound wrong.
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const check = () => {
+      const voices = window.speechSynthesis.getVoices() || [];
+      const hasEnglish = voices.some(v =>
+        String(v.lang || '').toLowerCase().replace('_', '-').startsWith('en')
+      );
+      const hasKey = Boolean(localStorage.getItem('fluent_buddy_api_key'));
+      setEnglishVoiceMissing(!hasEnglish && !hasKey);
+    };
+    check();
+    window.speechSynthesis.addEventListener?.('voiceschanged', check);
+    const timer = setTimeout(check, 800);
+    return () => {
+      window.speechSynthesis.removeEventListener?.('voiceschanged', check);
+      clearTimeout(timer);
+    };
+  }, []);
   const [micLevel, setMicLevel] = useState(0);
   const [micError, setMicError] = useState<string | null>(null);
   /** Captured audio kept when transcription fails, so the user can resend it. */
@@ -1919,6 +1941,14 @@ export const AiBuddyView: React.FC<AiBuddyViewProps> = ({
       )}
 
       {/* Expanded Chat Context Window */}
+      {englishVoiceMissing && (
+        <div className="mb-2 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200 leading-relaxed">
+          Brak angielskiego głosu w systemie — angielskie zdania czyta polski lektor, więc brzmią niezrozumiale.
+          Dodaj klucz Gemini i wybierz „Głosy chmurowe Gemini" dla EN w Ustawieniach albo zainstaluj pakiet mowy
+          (Android: Język → Syntezator mowy → Dane głosowe).
+        </div>
+      )}
+
       <div className="flex-1 min-h-0 overflow-y-auto space-y-3 p-3 bg-white/60 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-inner">
         {messages.length === 0 && (
           <div className="h-full flex flex-col items-center justify-center text-center px-4 py-8 space-y-2">

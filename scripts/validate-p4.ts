@@ -49,6 +49,11 @@ for (const [sentence, expected] of cases) {
   check(`kolejność języków: ${sentence.slice(0, 28)}…`, JSON.stringify(got) === JSON.stringify(expected), JSON.stringify(got));
 }
 
+const reply = 'Sure! “I would like a coffee, please.”\n\nChodziło Ci o / Masz na myśli:\nDodano do powtórek\n„powiedz” → say';
+const replyLangs = segmentByLanguage(reply).map(s => s.lang);
+check('odpowiedź AI Buddy: EN → PL → EN', JSON.stringify(replyLangs) === JSON.stringify(['en', 'pl', 'en']), JSON.stringify(replyLangs));
+check('„Sure!” to angielski', segmentByLanguage('Sure!')[0]?.lang === 'en', JSON.stringify(segmentByLanguage('Sure!')));
+
 check('mixed detector', isMixedLanguage('Powiedz: I am fine') && !isMixedLanguage('Dzień dobry, jak się masz?'));
 
 console.log(failures === 0 ? '\nALL P4 CHECKS PASSED' : `\n${failures} CHECK(S) FAILED`);

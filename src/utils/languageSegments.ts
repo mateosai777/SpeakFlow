@@ -52,7 +52,8 @@ const EN_STOP = new Set([
   'could', 'will', 'would', 'should', 'have', 'has', 'had', 'be', 'been', 'please', 'repeat', 'listen',
   'say', 'again', 'great', 'good', 'water', 'safe', 'drink', 'tap', 'phrase', 'sentence', 'english',
   'polish', 'let', 'us', 'me', 'from', 'about', 'there', 'here', 'want', 'like', 'need', 'going',
-  'gonna', 'thanks', 'thank', 'sorry', 'hello', 'hi'
+  'gonna', 'thanks', 'thank', 'sorry', 'hello', 'hi', 'sure', 'okay', 'alright', 'wow', 'hey', 'cool',
+  'nice', 'right', 'exactly', 'absolutely', 'indeed', 'sounds', 'maybe'
 ]);
 
 /** Tokens that exist in both languages; only context can decide. */
@@ -123,19 +124,28 @@ export function segmentByLanguage(text: string): LanguageSegment[] {
     return { start, end };
   };
 
-  const nearestStrong = (index: number): SegmentLang | null => {
-    const { start, end } = clauseRange(index);
+  const scan = (index: number, clampToClause: boolean): SegmentLang | null => {
+    const { start, end } = clampToClause ? clauseRange(index) : { start: 0, end: wordTokens.length - 1 };
     for (let offset = 1; offset < wordTokens.length; offset++) {
       const leftIndex = index - offset;
       const rightIndex = index + offset;
       const left = leftIndex >= start ? wordTokens[leftIndex]?.strong : null;
       const right = rightIndex <= end ? wordTokens[rightIndex]?.strong : null;
-      if (left && right && left !== right) return dominant;
+      if (left && right && left !== right) {
+        // Equal distance, different languages: the sentence decides.
+        return dominant;
+      }
       if (left) return left;
       if (right) return right;
       if (leftIndex < start && rightIndex > end) break;
     }
     return null;
+  };
+
+  const nearestStrong = (index: number): SegmentLang | null => {
+    // A one-word clause ("Sure!") has no neighbour inside itself; look at the
+    // rest of the message instead of falling back to the dominant language.
+    return scan(index, true) || scan(index, false);
   };
 
   for (let i = 0; i < wordTokens.length; i++) {
