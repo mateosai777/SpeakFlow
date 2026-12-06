@@ -1,5 +1,5 @@
 export type VoiceGender = 'female' | 'male' | 'neutral';
-export type VoiceRegion = 'US' | 'UK' | 'AU' | 'IE' | 'CA' | 'IN' | 'OTHER_EN' | 'OTHER';
+export type VoiceRegion = 'US' | 'UK' | 'AU' | 'IE' | 'CA' | 'IN' | 'PL' | 'OTHER_EN' | 'OTHER';
 
 export interface SystemVoicePreset {
   id: string;
@@ -32,7 +32,9 @@ const FEMALE_NAME_HINTS = [
   'libby', 'serena', 'kate', 'martha', 'natasha', 'moira', 'emily', 'tessa', 'fiona',
   'veena', 'nicky', 'joanna', 'salli', 'kimberly', 'kendra', 'ivy', 'emma', 'amy',
   'olivia', 'claire', 'eva', 'ana', 'maisie', 'molly', 'neerja', 'clara', 'stephanie',
-  'shelley', 'sandy', 'flo', 'kathy', 'princess', 'vicki', 'heather', 'linda', 'heera'
+  'shelley', 'sandy', 'flo', 'kathy', 'princess', 'vicki', 'heather', 'linda', 'heera',
+  // Polish
+  'zofia', 'paulina', 'ewa', 'agnieszka', 'iwona', 'maja', 'jolanta', 'kobieta'
 ];
 
 const MALE_NAME_HINTS = [
@@ -40,7 +42,9 @@ const MALE_NAME_HINTS = [
   'david', 'mark', 'george', 'ryan', 'thomas', 'daniel', 'arthur', 'oliver', 'alex',
   'fred', 'william', 'lee', 'gordon', 'connor', 'liam', 'rishi', 'prabhat', 'james',
   'brian', 'matthew', 'joey', 'justin', 'russell', 'aaron', 'albert', 'bruce', 'ralph',
-  'junior', 'reed', 'rocko', 'eddy', 'grandpa', 'richard', 'sean', 'ravi', 'mitchell'
+  'junior', 'reed', 'rocko', 'eddy', 'grandpa', 'richard', 'sean', 'ravi', 'mitchell',
+  // Polish
+  'marek', 'jacek', 'krzysztof', 'jan', 'mężczyzna', 'meski'
 ];
 
 const NATURAL_HD_HINTS = [
@@ -197,6 +201,36 @@ export const SYSTEM_VOICE_PRESETS: SystemVoicePreset[] = [
     defaultPitch: 1.02,
     defaultRate: 0.8,
     sampleText: "Hello! I am Clara. I speak slowly and clearly so you can understand every single word."
+  },
+  {
+    id: 'preset:pl-female',
+    name: 'Zofia',
+    region: 'PL',
+    regionLabel: 'PL · Polski',
+    lang: 'pl-PL',
+    accent: 'american',
+    gender: 'female',
+    styleTag: 'Naturalny · Ciepły',
+    description: 'Żeński lektor polski do tłumaczeń i odpowiedzi tutora.',
+    preferredNames: ['google polski', 'polish', 'zofia', 'paulina', 'ewa', 'agnieszka', 'iwona', 'maja'],
+    defaultPitch: 1.0,
+    defaultRate: 0.92,
+    sampleText: 'Dzień dobry! Jak się dzisiaj czujesz?'
+  },
+  {
+    id: 'preset:pl-male',
+    name: 'Marek',
+    region: 'PL',
+    regionLabel: 'PL · Polski',
+    lang: 'pl-PL',
+    accent: 'american',
+    gender: 'male',
+    styleTag: 'Naturalny · Spokojny',
+    description: 'Męski lektor polski do tłumaczeń i odpowiedzi tutora.',
+    preferredNames: ['google polski', 'polish', 'marek', 'jacek', 'krzysztof', 'jan'],
+    defaultPitch: 1.0,
+    defaultRate: 0.92,
+    sampleText: 'Dzień dobry! Jak się dzisiaj czujesz?'
   }
 ];
 
@@ -234,6 +268,11 @@ export function classifySystemVoice(voice: SpeechSynthesisVoice): ClassifiedSyst
     isNaturalHD,
     isEnglish
   };
+}
+
+export function isPolishPresetId(voiceURI: string): boolean {
+  const preset = findPresetById(voiceURI);
+  return Boolean(preset && preset.lang.toLowerCase().startsWith('pl'));
 }
 
 export function findPresetById(voiceURI: string): SystemVoicePreset | undefined {
@@ -311,4 +350,75 @@ export function resolveVoiceForSpeech(
     voice: autoVoice,
     lang: accent === 'british' ? 'en-GB' : 'en-US'
   };
+}
+
+
+/* ------------------------------------------------------------------ */
+/* Polish speech support                                               */
+/* ------------------------------------------------------------------ */
+
+const POLISH_SPEECH_STOPWORDS = new Set([
+  'czy', 'jak', 'co', 'gdzie', 'kiedy', 'dlaczego', 'czemu', 'kto', 'ile', 'tak',
+  'nie', 'się', 'że', 'jest', 'jestem', 'są', 'mam', 'mogę', 'chcę', 'wiem',
+  'proszę', 'bardzo', 'dziękuję', 'dzień', 'dobry', 'cześć', 'polsku', 'polski',
+  'zdanie', 'słowo', 'mówić', 'powiedzieć', 'znaczy', 'teraz', 'potem'
+]);
+
+/** True when the text should be spoken by a Polish voice. */
+export function isPolishSpeechText(text: string): boolean {
+  const raw = String(text || '').trim();
+  if (!raw) return false;
+  if (/[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/.test(raw)) return true;
+
+  const tokens = (raw.toLowerCase().match(/[\p{L}'-]+/gu) || []).filter(Boolean);
+  if (tokens.length === 0) return false;
+  const hits = tokens.filter(t => POLISH_SPEECH_STOPWORDS.has(t)).length;
+  return hits >= 2 && hits / tokens.length >= 0.22;
+}
+
+/** Best available voice for a language prefix; prefers natural/neural engines. */
+export function resolveBestVoiceForLanguage(
+  voices: SpeechSynthesisVoice[],
+  langPrefix: string
+): SpeechSynthesisVoice | null {
+  const normalizedPrefix = langPrefix.toLowerCase().replace('_', '-');
+  const candidates = voices.filter(v =>
+    v.lang.toLowerCase().replace('_', '-').startsWith(normalizedPrefix)
+  );
+  if (candidates.length === 0) return null;
+
+  const classified = candidates.map(classifySystemVoice);
+
+  // Natural/neural first, then female, then anything.
+  return (
+    classified.find(c => c.isNaturalHD)?.voice ||
+    classified.find(c => c.gender === 'female')?.voice ||
+    candidates[0] ||
+    null
+  );
+}
+
+/** Resolves the Polish voice the user picked, else the best Polish voice on the device. */
+export function resolvePolishVoice(
+  voices: SpeechSynthesisVoice[],
+  preferredVoiceURI = ''
+): { voice: SpeechSynthesisVoice | null; preset?: SystemVoicePreset; lang: string } {
+  const preset = findPresetById(preferredVoiceURI);
+  if (preset && preset.lang.toLowerCase().startsWith('pl')) {
+    const resolved = resolveVoiceForSpeech(voices, preferredVoiceURI, 'american');
+    if (resolved.voice) return resolved;
+  }
+
+  if (preferredVoiceURI) {
+    const exact = voices.find(
+      v =>
+        (v.voiceURI === preferredVoiceURI || v.name === preferredVoiceURI) &&
+        v.lang.toLowerCase().startsWith('pl')
+    );
+    if (exact) return { voice: exact, lang: exact.lang.replace('_', '-') };
+  }
+
+  const female = findPresetById('preset:pl-female');
+  const best = resolveBestVoiceForLanguage(voices, 'pl-pl');
+  return { voice: best, preset: female, lang: 'pl-PL' };
 }

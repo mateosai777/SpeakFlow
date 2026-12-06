@@ -49,8 +49,18 @@ export function buildBuddyPrompt(
     customPrompt?: string;
     useCustomPrompt?: boolean;
     scenarioContext?: ActiveScenarioContext;
+    promptOverrides?: {
+      personality?: string;
+      correction?: string;
+      cefrNote?: string;
+      cefrWords?: string;
+    };
   }
 ): string {
+  const correctionOverride = options?.promptOverrides?.correction?.trim();
+  const levelExtra = options?.promptOverrides?.cefrNote?.trim();
+  const levelWords = options?.promptOverrides?.cefrWords?.trim();
+
   const levelDescriptions: Record<string, string> = {
     A1: "Beginner. Use basic vocabulary and short sentences.",
     A2: "Elementary. Use simple everyday conversational English, familiar vocabulary and clear sentence structures.",
@@ -69,7 +79,9 @@ export function buildBuddyPrompt(
 
   const personalityKey = (options?.personality || "friendly") as AIPersonality;
   const personalityDescription =
-    PERSONALITY_PROMPTS[personalityKey] || PERSONALITY_PROMPTS.friendly;
+    options?.promptOverrides?.personality?.trim() ||
+    PERSONALITY_PROMPTS[personalityKey] ||
+    PERSONALITY_PROMPTS.friendly;
 
   let scenarioBlock = "No specific roleplay scenario active (free conversation).";
   if (options?.scenarioContext) {
@@ -129,7 +141,7 @@ ${scenarioBlock}
 CEFR LEVEL: ${settings.cefrLevel}
 
 LANGUAGE ADAPTATION:
-${levelDescriptions[settings.cefrLevel] || levelDescriptions.A2}
+${levelDescriptions[settings.cefrLevel] || levelDescriptions.A2}${levelExtra ? `\n${levelExtra}` : ''}${levelWords ? `\nActively use and teach this vocabulary: ${levelWords}` : ''}
 
 ENGLISH VARIETY: ${settings.englishVariant || "American"}
 
@@ -153,7 +165,7 @@ ${settings.wordRecoveryEnabled
   : `When word recovery is disabled:
 - Do not proactively suggest translations; continue understanding mixed-language communication naturally.`}
 
-${correctionInstructions[settings.correctionMode] || correctionInstructions.soft}
+${correctionOverride || correctionInstructions[settings.correctionMode] || correctionInstructions.soft}
 
 # USER MEMORY
 

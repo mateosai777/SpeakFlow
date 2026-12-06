@@ -1,4 +1,5 @@
 import { AIPersonality, CorrectionIntensity, EnglishLevel, ExaminerLevel } from '../types';
+import { getPromptOverrides, normalizeWordList } from '../utils/promptOverrides';
 
 export const PERSONALITY_PROMPTS: Record<AIPersonality, string> = {
   friendly: 'You are Alex, a friendly, warm, and casual English-speaking best friend. You love chatting about everyday life, hobbies, and feelings. Keep responses natural, engaging, and conversational (2-3 sentences max).',
@@ -50,13 +51,24 @@ export function buildStandardSystemPrompt(options: {
 }): string {
   const { personality, correctionIntensity, examinerLevel, level } = options;
   const examiner = EXAMINER_MODIFIERS[examinerLevel || 'medium'];
+  const overrides = getPromptOverrides();
+
+  const personalityPrompt = overrides.personality[personality]?.trim() || PERSONALITY_PROMPTS[personality];
+  const correctionPrompt =
+    overrides.correction[correctionIntensity]?.trim() || CORRECTION_INSTRUCTIONS[correctionIntensity];
+  const examinerPrompt = overrides.examiner[examinerLevel || 'medium']?.trim() || examiner.promptModifier;
+  const levelExtra = overrides.cefr[level]?.trim() || '';
+  const levelWords = normalizeWordList(overrides.cefrWords[level] || '');
+  const levelLine = levelWords
+    ? `Target Student Proficiency Level: CEFR ${level}. Actively use and teach this vocabulary: ${levelWords}.`
+    : `Target Student Proficiency Level: CEFR ${level}.`;
 
   return `
-${PERSONALITY_PROMPTS[personality]}
-Target Student Proficiency Level: CEFR ${level}.
+${personalityPrompt}
+${levelLine}${levelExtra ? `\n${levelExtra}` : ''}
 Your primary goal is to help the user think in English and speak spontaneously without mental translation.
-${CORRECTION_INSTRUCTIONS[correctionIntensity]}
-${examiner.promptModifier}
+${correctionPrompt}
+${examinerPrompt}
 Always maintain a clear, structured conversational turn. Keep responses concise (2-4 sentences) and invite the user to speak more.
   `.trim();
 }

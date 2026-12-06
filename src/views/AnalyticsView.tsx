@@ -15,6 +15,7 @@ import {
 import { ConversationSession, DailyStats, SessionMistake, UserPreferences } from '../types';
 import { ReportView } from '../components/ReportView';
 import { useLanguage } from '../i18n/LanguageContext';
+import { computeSpeakingMetrics } from '../services/speakingMetrics';
 
 interface AnalyticsViewProps {
   stats: DailyStats;
@@ -61,6 +62,16 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
     () => sessions.reduce((acc, s) => acc + (Number(s.durationMinutes) || 0), 0),
     [sessions]
   );
+
+  const speaking = useMemo(() => computeSpeakingMetrics(sessions, 30), [sessions]);
+  const wpmTrendPoints = useMemo(() => {
+    const pts = speaking.trend;
+    if (pts.length < 2) return '';
+    const max = Math.max(...pts.map(p => p.wpm), 1);
+    return pts
+      .map((p, i) => `${(i / (pts.length - 1)) * 100},${100 - (p.wpm / max) * 100}`)
+      .join(' ');
+  }, [speaking.trend]);
 
   // Chronological chart data (oldest -> newest, up to last 12 sessions)
   const chartPoints = useMemo(() => {
@@ -171,6 +182,68 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
             <div className="text-xs text-slate-500 font-medium">{t('analytics.stat.confidence')}</div>
           </div>
         </div>
+      </div>
+
+      {/* Speaking metrics (30 days) — WPM, fillers, active vocabulary, trend */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+            {t('analytics.speakingTitle')}
+          </h3>
+          <span className="text-[11px] text-slate-400">
+            {speaking.sessions} {t('analytics.sessionsShort')}
+          </span>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3">
+            <div className="text-lg font-bold tabular-nums text-slate-900 dark:text-white">
+              {speaking.avgWpm}
+            </div>
+            <div className="text-[11px] text-slate-500">
+              {t('analytics.metricWpm')}
+              {speaking.wpmDelta !== 0 && (
+                <span className={speaking.wpmDelta > 0 ? ' text-emerald-600' : ' text-rose-600'}>
+                  {' '}
+                  {speaking.wpmDelta > 0 ? '+' : ''}
+                  {speaking.wpmDelta}
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3">
+            <div className="text-lg font-bold tabular-nums text-slate-900 dark:text-white">
+              {speaking.fillerRate}%
+            </div>
+            <div className="text-[11px] text-slate-500">{t('analytics.metricFillers')}</div>
+          </div>
+          <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3">
+            <div className="text-lg font-bold tabular-nums text-slate-900 dark:text-white">
+              {speaking.uniqueWords}
+            </div>
+            <div className="text-[11px] text-slate-500">{t('analytics.metricActiveWords')}</div>
+          </div>
+          <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3">
+            <div className="text-lg font-bold tabular-nums text-slate-900 dark:text-white">
+              {speaking.totalMinutes}
+            </div>
+            <div className="text-[11px] text-slate-500">{t('analytics.metricMinutes')}</div>
+          </div>
+        </div>
+        {wpmTrendPoints && (
+          <div className="space-y-1">
+            <div className="text-[11px] font-semibold text-slate-500">{t('analytics.wpmTrend')}</div>
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="w-full h-20">
+              <polyline
+                points={wpmTrendPoints}
+                fill="none"
+                stroke="#0891b2"
+                strokeWidth="2"
+                vectorEffect="non-scaling-stroke"
+                strokeLinecap="round"
+              />
+            </svg>
+          </div>
+        )}
       </div>
 
       {/* Empty State when no sessions */}

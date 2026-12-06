@@ -32,8 +32,9 @@ import {
   UserPreferences,
 } from '../types';
 import { getPhraseLevel, matchesActivePhraseLevel } from '../data';
-import { speakText } from '../services/aiService';
+import { speakText, stopSpeaking } from '../services/aiService';
 import { UtteranceRecorder, transcribeUtterance, wavBase64ToObjectUrl } from '../services/recordingEngine';
+import { scorePhraseWords, type PhraseWordScore } from '../utils/wordMatch';
 import type { CapturedUtterance } from '../services/voiceCapture';
 import { translateAndExtractPhrase } from '../services/buddyApi';
 import {
@@ -47,6 +48,8 @@ import { StrictnessThresholdsEditor } from '../components/StrictnessThresholdsEd
 import { getResolvedAppearance } from '../utils/appearance';
 import { PhraseLowFrictionDrawer } from '../components/PhraseLowFrictionDrawer';
 import { HandsFreeAudioCoachModal } from '../components/HandsFreeAudioCoachModal';
+import { MinimalPairsDrill } from '../components/MinimalPairsDrill';
+import { AudioLevelMeter } from '../components/AudioLevelMeter';
 
 interface PhrasebookViewProps {
   phrases: PhraseItem[];
@@ -82,6 +85,8 @@ interface PracticeFeedbackItem {
   userWpm?: number;
   nativeTargetWpm?: number;
   rhythmAccuracy?: number;
+  /** Per-word hit/close/miss breakdown of the target phrase. */
+  wordScores?: PhraseWordScore;
 }
 
 type StatusFilter = 'all' | 'due' | 'learning' | 'mastered';
@@ -313,6 +318,7 @@ export const PhrasebookView: React.FC<PhrasebookViewProps> = ({
 
   // Strictness thresholds modal state
   const [showStrictnessModal, setShowStrictnessModal] = useState(false);
+  const [showMinimalPairs, setShowMinimalPairs] = useState(false);
 
   // Voice practice state (unified 16 kHz WAV engine — no MediaRecorder/SpeechRecognition)
   const [practicingId, setPracticingId] = useState<string | null>(null);
@@ -578,6 +584,7 @@ export const PhrasebookView: React.FC<PhrasebookViewProps> = ({
     }
 
     const elapsedMs = Math.max(400, utterance.durationMs);
+    const wordScores = scorePhraseWords(item.phrase, spoken);
     const bestWordRatio = computePhraseWordRatio(item.phrase, spoken, activeExaminerLevel);
     const wordAccuracy = Math.round(bestWordRatio * 100);
     const spokenWordCount = Math.max(1, spoken.split(/\s+/).length);
@@ -635,11 +642,44 @@ export const PhrasebookView: React.FC<PhrasebookViewProps> = ({
         isShadowing: false,
         userWpm: estimatedWpm,
         nativeTargetWpm,
-        rhythmAccuracy
+        rhythmAccuracy,
+        wordScores
       }
     }));
 
     if (passed && onPracticePhraseSuccess) onPracticePhraseSuccess(item.id, item.phrase);
+  };
+
+  /** A/B: native model first, then the learner's own recording. */
+  const handleCompareAB = (item: PhraseItem) => {
+    const ownUrl = audioUrlsRef.current[item.id] || practiceFeedback[item.id]?.audioUrl;
+    if (!ownUrl) return;
+    stopSpeaking();
+    if (playbackAudioRef.current) {
+      playbackAudioRef.current.pause();
+      playbackAudioRef.current = null;
+    }
+    speakText(
+      item.phrase,
+      preferences.accent,
+      preferences.speechRate || 0.95,
+      preferences.selectedVoiceURI,
+      preferences.speechPitch,
+      {
+        onEnd: () => {
+          setTimeout(() => {
+            const audio = new Audio(ownUrl);
+            playbackAudioRef.current = audio;
+            setPlayingRecordingId(item.id);
+            audio.onended = () => {
+              if (playbackAudioRef.current === audio) playbackAudioRef.current = null;
+              setPlayingRecordingId(null);
+            };
+            void audio.play().catch(() => setPlayingRecordingId(null));
+          }, 250);
+        }
+      }
+    );
   };
 
   const handlePracticeVoice = async (item: PhraseItem, isShadowing: boolean = false) => {
@@ -857,6 +897,15 @@ export const PhrasebookView: React.FC<PhrasebookViewProps> = ({
             <span aria-hidden="true">·</span>
             <span>{t('phrasebook.masteredSummary', { done: masteredCount, total: scopedPhrases.length })}</span>
             <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => setShowMinimalPairs(true)}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/60 hover:bg-indigo-100 font-semibold cursor-pointer"
+              title={lang === 'en' ? 'Minimal pairs: /θ/, /ð/, /æ/, /ɪ/ vs /iː/' : 'Pary minimalne: /θ/, /ð/, /æ/, /ɪ/ vs /iː/'}
+            >
+              <Mic className="w-3 h-3" />
+              {lang === 'en' ? 'Minimal pairs' : 'Pary minimalne'}
+            </button>
             <button
               type="button"
               onClick={() => setShowStrictnessModal(true)}
@@ -1246,10 +1295,9 @@ export const PhrasebookView: React.FC<PhrasebookViewProps> = ({
                           <>
                             <MicOff className="w-4 h-4" />
                             <span>{t('phrasebook.recording')}</span>
-                            <span
-                              className="h-3.5 w-1.5 rounded-full bg-white/80 transition-all"
-                              style={{ transform: `scaleY(${Math.max(0.25, Math.min(1, micLevel / 70))})` }}
-                            />
+                            <span className="scale-75 origin-left">
+                              <AudioLevelMeter level={micLevel} active={isListeningCard} bars={8} warnOnSilence={false} />
+                            </span>
                           </>
                         ) : (
                           <>
@@ -1431,6 +1479,18 @@ export const PhrasebookView: React.FC<PhrasebookViewProps> = ({
                       {feedback.audioUrl && (
                         <button
                           type="button"
+                          onClick={() => handleCompareAB(item)}
+                          className="px-2 py-1.5 rounded-lg text-[11px] font-bold border border-current/30 hover:bg-current/10 flex items-center gap-1 cursor-pointer"
+                          title={lang === 'en' ? 'Native model, then your voice' : 'Wzorzec native, potem Twój głos'}
+                        >
+                          <Headphones className="w-3 h-3" />
+                          {lang === 'en' ? 'A/B' : 'A/B'}
+                        </button>
+                      )}
+
+                      {feedback.audioUrl && (
+                        <button
+                          type="button"
                           onClick={() => handleTogglePlayRecording(item.id, feedback.audioUrl!)}
                           className={`px-3 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
                             isPlayingOwnAudio
@@ -1473,6 +1533,46 @@ export const PhrasebookView: React.FC<PhrasebookViewProps> = ({
                         {lang === 'en' ? 'Speech clarity (STT)' : 'Wyraźność mowy (STT)'}: {feedback.sttConfidence}%
                       </span>
                     </div>
+
+                    {/* Per-word pronunciation chips (hit / close / miss) */}
+                    {feedback.wordScores && feedback.wordScores.words.length > 0 && (
+                      <div className="pt-2 space-y-1">
+                        <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wide opacity-70">
+                          <span>{lang === 'en' ? 'Word by word' : 'Słowo po słowie'}</span>
+                          <span className="tabular-nums">
+                            {feedback.wordScores.hits}
+                            {lang === 'en' ? ' ok · ' : ' ok · '}
+                            {feedback.wordScores.close}
+                            {lang === 'en' ? ' close · ' : ' blisko · '}
+                            {feedback.wordScores.misses}
+                            {lang === 'en' ? ' missed' : ' brak'}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {feedback.wordScores.words.map((wordScore, idx) => (
+                            <span
+                              key={`${wordScore.word}-${idx}`}
+                              title={
+                                wordScore.heard
+                                  ? `${lang === 'en' ? 'heard' : 'usłyszano'}: ${wordScore.heard}`
+                                  : lang === 'en'
+                                  ? 'not detected'
+                                  : 'nie wykryto'
+                              }
+                              className={`px-1.5 py-0.5 rounded-md text-[11px] font-medium border ${
+                                wordScore.status === 'hit'
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                                  : wordScore.status === 'close'
+                                  ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300'
+                                  : 'bg-rose-50 dark:bg-rose-950/60 border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 line-through decoration-2'
+                              }`}
+                            >
+                              {wordScore.word}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
 
                     {/* Pillar 3: Shadowing Rhythm & Tempo WPM Comparison Bar */}
                     {typeof feedback.userWpm === 'number' && typeof feedback.nativeTargetWpm === 'number' && (
@@ -1675,6 +1775,12 @@ export const PhrasebookView: React.FC<PhrasebookViewProps> = ({
         </div>
       )}
       {/* Strictness Mode & Color Thresholds Modal */}
+      <MinimalPairsDrill
+        open={showMinimalPairs}
+        preferences={preferences}
+        onClose={() => setShowMinimalPairs(false)}
+      />
+
       {showStrictnessModal && (
         <div
           className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"

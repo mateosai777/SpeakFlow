@@ -12,6 +12,11 @@ export interface CapturedUtterance {
   mimeType: 'audio/wav';
   durationMs: number;
   estimatedConfidence: number;
+  /**
+   * Wall-clock timestamp when speech started. Fast-Talk uses it to decide
+   * whether a late transcript belongs to the finished card or the current one.
+   */
+  startedAtMs?: number;
 }
 
 export interface VoiceCaptureOptions {
@@ -165,7 +170,7 @@ export class VoiceCaptureSession {
   private stream: MediaStream | null = null;
   private audioCtx: AudioContext | null = null;
   private sourceNode: MediaStreamAudioSourceNode | null = null;
-  private processorNode: ScriptProcessorNode | null = null;
+  private processorNode: ScriptProcessorNode | AudioWorkletNode | null = null;
   private silentGainNode: GainNode | null = null;
 
   private isDestroyed = false;
@@ -259,12 +264,10 @@ export class VoiceCaptureSession {
       this.audioCtx = audioCtx;
 
       const sourceNode = audioCtx.createMediaStreamSource(stream);
-      const processorNode = audioCtx.createScriptProcessor(4096, 1, 1);
       const silentGainNode = audioCtx.createGain();
       silentGainNode.gain.value = 0;
 
       this.sourceNode = sourceNode;
-      this.processorNode = processorNode;
       this.silentGainNode = silentGainNode;
 
       this.resetBuffers();
@@ -272,10 +275,37 @@ export class VoiceCaptureSession {
       this.noiseSamples = [];
       this.noiseFloorRms = 0.0045;
 
-      processorNode.onaudioprocess = (event: AudioProcessingEvent) => {
-        this.handleAudioFrame(event.inputBuffer.getChannelData(0), audioCtx.sampleRate);
-      };
+      // Preferred path: AudioWorklet on the audio thread. Fallback: the deprecated
+      // ScriptProcessor, kept only for WebViews without worklet support.
+      let processorNode: ScriptProcessorNode | AudioWorkletNode | null = null;
+      if (audioCtx.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
+        try {
+          await audioCtx.audioWorklet.addModule('/voice-processor.js');
+          const workletNode = new AudioWorkletNode(audioCtx, 'speakflow-voice-processor', {
+            numberOfInputs: 1,
+            numberOfOutputs: 1,
+            channelCount: 1
+          });
+          workletNode.port.onmessage = (event: MessageEvent) => {
+            const data = event.data as { frame?: Float32Array; sampleRate?: number };
+            if (!data?.frame) return;
+            this.handleAudioFrame(data.frame, data.sampleRate || audioCtx.sampleRate);
+          };
+          processorNode = workletNode;
+        } catch {
+          processorNode = null;
+        }
+      }
 
+      if (!processorNode) {
+        const legacyNode = audioCtx.createScriptProcessor(4096, 1, 1);
+        legacyNode.onaudioprocess = (event: AudioProcessingEvent) => {
+          this.handleAudioFrame(event.inputBuffer.getChannelData(0), audioCtx.sampleRate);
+        };
+        processorNode = legacyNode;
+      }
+
+      this.processorNode = processorNode;
       sourceNode.connect(processorNode);
       processorNode.connect(silentGainNode);
       silentGainNode.connect(audioCtx.destination);
@@ -365,7 +395,11 @@ export class VoiceCaptureSession {
 
     if (this.processorNode) {
       try {
-        this.processorNode.onaudioprocess = null;
+        if ('onaudioprocess' in this.processorNode) {
+          this.processorNode.onaudioprocess = null as any;
+        } else {
+          this.processorNode.port.onmessage = null;
+        }
         this.processorNode.disconnect();
       } catch {}
       this.processorNode = null;
@@ -570,7 +604,8 @@ export class VoiceCaptureSession {
       wavBase64,
       mimeType: 'audio/wav',
       durationMs,
-      estimatedConfidence
+      estimatedConfidence,
+      startedAtMs: this.speechStartedAtMs || Date.now() - durationMs
     });
   }
 }

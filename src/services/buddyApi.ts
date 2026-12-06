@@ -8,6 +8,7 @@ import type {
 import type { AIProvider } from "../types";
 import { isStandaloneAndroidApk } from "../utils/androidBridge";
 import { callStandaloneAiDirect, safeJsonParseStandalone } from "./standaloneAiFallback";
+import { getPromptOverrides, normalizeWordList } from "../utils/promptOverrides";
 
 export interface BuddyMessage {
   role: "user" | "model";
@@ -79,6 +80,22 @@ function getStoredProviderConfig(overrides?: {
   };
 }
 
+/** Reads local prompt edits and shapes them for the server prompt builder. */
+function buildPromptOverrides(personality?: string, level?: string, correction?: string) {
+  const overrides = getPromptOverrides();
+  const pick = <T extends string>(map: Partial<Record<T, string>>, key?: string) =>
+    key ? (map as Record<string, string>)[key]?.trim() || undefined : undefined;
+
+  return {
+    personality: pick(overrides.personality as Record<string, string>, personality),
+    correction: pick(overrides.correction as Record<string, string>, correction),
+    cefrNote: pick(overrides.cefr as Record<string, string>, level),
+    cefrWords: normalizeWordList(
+      (overrides.cefrWords as Record<string, string>)[level || ''] || ''
+    ) || undefined
+  };
+}
+
 export async function streamMessageToBuddy(
   params: BuddyChatRequest,
   options: {
@@ -146,6 +163,11 @@ export async function streamMessageToBuddy(
       },
       body: JSON.stringify({
         ...params,
+        promptOverrides: buildPromptOverrides(
+          params.personality,
+          params.settings?.cefrLevel,
+          params.settings?.correctionMode
+        ),
         ...providerCfg
       }),
       signal: controller.signal
@@ -604,3 +626,27 @@ export async function generateAiMemoryHookAndPatterns(params: {
   }
 }
 
+
+
+/** One short corrected sentence + one-line reason, used by the post-turn card. */
+export async function correctSentence(params: {
+  text: string;
+  apiKey?: string;
+  groqApiKey?: string;
+  primaryModel?: string;
+  fallbackModel?: string;
+}): Promise<{ corrected: string; why: string; error?: string }> {
+  const providerCfg = getStoredProviderConfig(params);
+  try {
+    const res = await fetch('/api/buddy/correct', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: params.text, ...providerCfg })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return { corrected: '', why: '', error: data?.error || 'Correction failed' };
+    return { corrected: String(data.corrected || ''), why: String(data.why || '') };
+  } catch {
+    return { corrected: '', why: '', error: 'Network error' };
+  }
+}

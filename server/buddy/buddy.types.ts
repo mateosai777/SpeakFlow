@@ -82,6 +82,12 @@ export interface BuddyChatRequest {
   personality?: string;
   customPrompt?: string;
   useCustomPrompt?: boolean;
+  promptOverrides?: {
+    personality?: string;
+    correction?: string;
+    cefrNote?: string;
+    cefrWords?: string;
+  };
   apiKey?: string;
   primaryModel?: string;
   fallbackModel?: string;

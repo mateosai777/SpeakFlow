@@ -31,6 +31,9 @@ import {
   speakText,
   stopSpeaking
 } from '../services/aiService';
+import { listVoiceOptions, getVoicePreference, setVoicePreference } from '../utils/voicePrefs';
+import { MultilingualVoiceSection } from '../components/MultilingualVoiceSection';
+import { BuddyPromptEditor } from '../components/BuddyPromptEditor';
 import {
   SYSTEM_VOICE_PRESETS,
   classifySystemVoice,
@@ -117,6 +120,35 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const { t, lang, setLang } = useLanguage();
 
   // Collapse state for every Settings category (persisted across sessions)
+  const [voiceOptions, setVoiceOptions] = useState(() => ({
+    en: listVoiceOptions('en'),
+    pl: listVoiceOptions('pl')
+  }));
+  const [voiceSelection, setVoiceSelection] = useState(() => ({
+    en: getVoicePreference('en'),
+    pl: getVoicePreference('pl')
+  }));
+
+  React.useEffect(() => {
+    const refresh = () =>
+      setVoiceOptions({ en: listVoiceOptions('en'), pl: listVoiceOptions('pl') });
+    refresh();
+    const synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined;
+    synth?.addEventListener?.('voiceschanged', refresh);
+    return () => synth?.removeEventListener?.('voiceschanged', refresh);
+  }, []);
+
+  const previewVoice = (voiceURI: string, text: string, lang: string) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const utterance = new SpeechSynthesisUtterance(text);
+    const voice = window.speechSynthesis.getVoices().find(v => v.voiceURI === voiceURI);
+    if (voice) utterance.voice = voice;
+    utterance.lang = voice?.lang || lang;
+    utterance.rate = 0.95;
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utterance);
+  };
+
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>(() => {
     try {
       return JSON.parse(localStorage.getItem(SETTINGS_COLLAPSED_KEY) || '{}');
@@ -613,6 +645,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </SettingsSection>
 
       {/* Pillar 1: Groq LPU "Voice Turbo" & Hybrid Gemini <-> Groq Failover Engine */}
+      <SettingsSection
+        open={!collapsedSections['prompts']}
+        title="AI Buddy: osobowości, korekta i CEFR"
+        collapseLabel={t('settings.collapse')}
+        expandLabel={t('settings.expand')}
+        onToggle={() => toggleSection('prompts')}
+      >
+        <BuddyPromptEditor preferences={preferences} onUpdatePreferences={onUpdatePreferences} />
+      </SettingsSection>
+
       <SettingsSection open={!collapsedSections['groq']} title={t('settings.section.groq')} collapseLabel={t('settings.collapse')} expandLabel={t('settings.expand')} onToggle={() => toggleSection('groq')}>
       <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 sm:p-8 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -959,6 +1001,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </SettingsSection>
 
       {/* Voice Selection & Speed Settings */}
+      <SettingsSection
+        open={!collapsedSections['multivoice']}
+        title="Głosy wielojęzyczne: EN i PL"
+        collapseLabel={t('settings.collapse')}
+        expandLabel={t('settings.expand')}
+        onToggle={() => toggleSection('multivoice')}
+      >
+        <MultilingualVoiceSection preferences={preferences} />
+      </SettingsSection>
+
       <SettingsSection open={!collapsedSections['voice']} title={t('settings.section.voice')} collapseLabel={t('settings.collapse')} expandLabel={t('settings.expand')} onToggle={() => toggleSection('voice')}>
       <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 sm:p-8 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1039,7 +1091,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <span className="text-[11px] text-slate-400">Kliknij kartę, aby wybrać, lub ▶ aby odsłuchać</span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 gap-2.5">
-            {SYSTEM_VOICE_PRESETS.map(preset => {
+            {SYSTEM_VOICE_PRESETS.filter(p => !p.lang.toLowerCase().startsWith('pl')).map(preset => {
               const isSelected = preferences.selectedVoiceURI === preset.id;
               return (
                 <div
@@ -1280,6 +1332,33 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="sm:col-span-2 flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70">
+            <div>
+              <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                Automatyczne dopasowanie do poziomu (A1–C2)
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                Tempo lektora, czas ciszy i progi zaliczenia zmieniają się z poziomem (A2: 0,90x / 3 s / łagodne; B1+: 1,00x / 2,5 s / średnie).
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdatePreferences({ autoTuneByLevel: preferences.autoTuneByLevel === false })
+              }
+              className={`w-11 h-6 rounded-full relative transition-colors shrink-0 cursor-pointer ${
+                preferences.autoTuneByLevel !== false ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-700'
+              }`}
+              aria-pressed={preferences.autoTuneByLevel !== false}
+            >
+              <span
+                className={`absolute top-0.5 w-5 h-5 rounded-full bg-white transition-all ${
+                  preferences.autoTuneByLevel !== false ? 'left-5.5' : 'left-0.5'
+                }`}
+              />
+            </button>
           </div>
 
           <div className="space-y-2.5">

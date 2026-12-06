@@ -196,6 +196,25 @@ async function getCurrentGitCommit(rootDir: string): Promise<string> {
   }
 }
 
+/**
+ * SHA-256 results keyed by absolute path + size + mtime. `/api/app-update/status`
+ * used to hash the whole 4.9 MB dist/ tree on every call (every app start, every
+ * version badge refresh); re-hashing is only needed when a file actually changed.
+ */
+const fileHashCache = new Map<string, { size: number; mtimeMs: number; sha256: string }>();
+
+function hashFileCached(fullPath: string, relPath: string): { sha256: string; size: number } {
+  const stats = fs.statSync(fullPath);
+  const cached = fileHashCache.get(fullPath);
+  if (cached && cached.size === stats.size && cached.mtimeMs === stats.mtimeMs) {
+    return { sha256: cached.sha256, size: cached.size };
+  }
+  const buf = fs.readFileSync(fullPath);
+  const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
+  fileHashCache.set(fullPath, { size: stats.size, mtimeMs: stats.mtimeMs, sha256 });
+  return { sha256, size: buf.length };
+}
+
 function collectDistFiles(dir: string, baseDir: string, out: OtaFileEntry[] = []): OtaFileEntry[] {
   if (!fs.existsSync(dir)) return out;
   const entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -206,13 +225,8 @@ function collectDistFiles(dir: string, baseDir: string, out: OtaFileEntry[] = []
       collectDistFiles(fullPath, baseDir, out);
     } else if (entry.isFile()) {
       if (relPath.endsWith('.apk') || relPath.endsWith('.idsig')) continue;
-      const buf = fs.readFileSync(fullPath);
-      const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
-      out.push({
-        path: relPath,
-        sha256,
-        size: buf.length
-      });
+      const { sha256, size } = hashFileCached(fullPath, relPath);
+      out.push({ path: relPath, sha256, size });
     }
   }
   return out;

@@ -18,6 +18,9 @@ import type { BuddyMemory } from '../types/buddy';
 import { getPhraseLevel, matchesActivePhraseLevel } from '../data';
 import { speakText } from '../services/aiService';
 import { UtteranceRecorder, transcribeUtterance } from '../services/recordingEngine';
+import { AudioLevelMeter } from '../components/AudioLevelMeter';
+import { assessUtterance } from '../utils/utteranceQuality';
+import { translateMessageToPolish } from '../services/buddyApi';
 import { useLanguage } from '../i18n/LanguageContext';
 import { getResolvedAppearance } from '../utils/appearance';
 import { FastTalkChallenge } from '../components/FastTalkChallenge';
@@ -92,8 +95,16 @@ export const DailyPracticeView: React.FC<DailyPracticeViewProps> = ({
   const [currentIndex, setCurrentIndex] = useState(0);
   const [sessionStep, setSessionStep] = useState<'learn' | 'practice' | 'review'>('learn');
   const [userAnswer, setUserAnswer] = useState('');
-  const [answerFeedback, setAnswerFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [answerFeedback, setAnswerFeedback] = useState<{
+    ok: boolean;
+    msg: string;
+    heard?: string;
+    translation?: string;
+    issue?: 'ok' | 'wrong_language' | 'gibberish' | 'too_short';
+  } | null>(null);
   const [isRecordingAnswer, setIsRecordingAnswer] = useState(false);
+  const [micError, setMicError] = useState<string | null>(null);
+  const [micLevel, setMicLevel] = useState(0);
   const [alwaysOnMic, setAlwaysOnMic] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('fluent_buddy_always_on_mic_v1');
@@ -120,6 +131,19 @@ export const DailyPracticeView: React.FC<DailyPracticeViewProps> = ({
 
   const handleSpokenAnswer = (spoken: string) => {
     setUserAnswer(spoken);
+
+    // Sanity check first: "Dякую." is not something you can weave a phrase into.
+    const assessment = assessUtterance(spoken);
+    if (assessment.issue !== 'ok') {
+      setAnswerFeedback({
+        ok: false,
+        msg: lang === 'en' ? assessment.noteEn : assessment.notePl,
+        heard: spoken,
+        issue: assessment.issue
+      });
+      return;
+    }
+
     const activePhrase = currentPhraseRef.current;
     if (!activePhrase) return;
     const { used, ratio } = checkSentenceUsesPhrase(spoken, activePhrase.phrase);
@@ -127,23 +151,35 @@ export const DailyPracticeView: React.FC<DailyPracticeViewProps> = ({
       practicedInSessionRef.current.add(activePhrase.id);
       onPracticePhraseSuccess?.(activePhrase.id, activePhrase.phrase);
     }
-    setAnswerFeedback(
-      used
-        ? {
-            ok: true,
-            msg:
-              lang === 'en'
-                ? `Clear speech and natural usage (${Math.round(ratio * 100)}% match)!`
-                : `Świetna wymowa i użycie w zdaniu (${Math.round(ratio * 100)}% zgodności)!`
-          }
-        : {
-            ok: false,
-            msg:
-              lang === 'en'
-                ? `Heard: "${spoken}". Try weaving "${activePhrase.phrase}" into your sentence.`
-                : `Usłyszano: "${spoken}". Spróbuj wpleść zwrot "${activePhrase.phrase}" do zdania.`
-          }
-    );
+
+    setAnswerFeedback({
+      ok: used,
+      heard: spoken,
+      issue: 'ok',
+      msg: used
+        ? lang === 'en'
+          ? `Clear speech and natural usage (${Math.round(ratio * 100)}% match)!`
+          : `Świetna wymowa i użycie w zdaniu (${Math.round(ratio * 100)}% zgodności)!`
+        : lang === 'en'
+        ? `Heard a valid sentence, but "${activePhrase.phrase}" is missing.`
+        : `Zdanie ma sens, ale brakuje w nim zwrotu "${activePhrase.phrase}".`
+    });
+
+    // Show what the app understood in Polish — proof that the sentence was parsed.
+    void translateMessageToPolish({
+      text: spoken,
+      apiKey: preferences.apiKey,
+      groqApiKey: preferences.groqApiKey,
+      primaryModel: preferences.primaryModel,
+      fallbackModel: preferences.fallbackModel
+    })
+      .then(result => {
+        const translation = String(result || '').trim();
+        if (translation) {
+          setAnswerFeedback(prev => (prev && prev.heard === spoken ? { ...prev, translation } : prev));
+        }
+      })
+      .catch(() => {});
   };
 
   const stopPracticeMic = () => {
@@ -151,9 +187,11 @@ export const DailyPracticeView: React.FC<DailyPracticeViewProps> = ({
     practiceRecorderRef.current?.cancel();
     practiceRecorderRef.current = null;
     setIsRecordingAnswer(false);
+    setMicLevel(0);
   };
 
   const startPracticeMic = (continuousMode: boolean) => {
+    setMicError(null);
     shouldKeepListeningRef.current = continuousMode;
     practiceRecorderRef.current?.cancel();
     practiceRecorderRef.current = null;
@@ -164,6 +202,7 @@ export const DailyPracticeView: React.FC<DailyPracticeViewProps> = ({
 
       const started = await recorder.start({
         silenceTimeoutMs: 1800,
+        onLevel: level => setMicLevel(level),
         onUtterance: async utterance => {
           practiceRecorderRef.current = null;
           setIsRecordingAnswer(false);
@@ -175,7 +214,11 @@ export const DailyPracticeView: React.FC<DailyPracticeViewProps> = ({
             const spoken = (res.transcript || '').trim();
             if (spoken) handleSpokenAnswer(spoken);
           } catch {
-            // keep the session alive; user can tap again
+            setMicError(
+              lang === 'en'
+                ? 'Could not transcribe the recording. Check the API key in Settings and try again.'
+                : 'Nie udało się przetworzyć nagrania. Sprawdź klucz API w Ustawieniach i spróbuj ponownie.'
+            );
           }
           if (shouldKeepListeningRef.current) {
             setTimeout(() => {
@@ -183,9 +226,10 @@ export const DailyPracticeView: React.FC<DailyPracticeViewProps> = ({
             }, 150);
           }
         },
-        onError: () => {
+        onError: message => {
           practiceRecorderRef.current = null;
           setIsRecordingAnswer(false);
+          setMicError(message);
         }
       });
 
@@ -550,6 +594,8 @@ export const DailyPracticeView: React.FC<DailyPracticeViewProps> = ({
               </button>
 
               <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
+                <AudioLevelMeter level={micLevel} active={isRecordingAnswer} bars={12} />
+
                 <button
                   type="button"
                   onClick={handleToggleAlwaysOnMic}
@@ -563,11 +609,11 @@ export const DailyPracticeView: React.FC<DailyPracticeViewProps> = ({
                   <span>
                     {alwaysOnMic
                       ? lang === 'en'
-                        ? 'Always-On Mic: ON'
-                        : 'Mikrofon na stałe: WŁ.'
+                        ? 'Hands-Free: listening'
+                        : 'Hands-Free: nasłuchuje'
                       : lang === 'en'
-                      ? 'Enable Always-On Mic'
-                      : 'Włącz mikrofon na stałe'}
+                      ? 'Hands-Free mode'
+                      : 'Tryb Hands-Free'}
                   </span>
                 </button>
 
@@ -616,11 +662,11 @@ export const DailyPracticeView: React.FC<DailyPracticeViewProps> = ({
                   <span>
                     {alwaysOnMic
                       ? lang === 'en'
-                        ? 'Always-On Mic: ACTIVE'
-                        : 'Mikrofon na stałe: WŁĄCZONY'
+                        ? 'Hands-Free: listening'
+                        : 'Hands-Free: nasłuchuje'
                       : lang === 'en'
-                      ? 'Always-On Mic'
-                      : 'Włącz mikrofon na stałe'}
+                      ? 'Hands-Free mode'
+                      : 'Tryb Hands-Free'}
                   </span>
                 </button>
 
@@ -639,6 +685,25 @@ export const DailyPracticeView: React.FC<DailyPracticeViewProps> = ({
                   </button>
                 )}
               </div>
+
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <AudioLevelMeter level={micLevel} active={isRecordingAnswer} />
+                <span className="text-[10px] text-slate-400">
+                  {isRecordingAnswer ? 'mów teraz' : alwaysOnMic ? 'oczekuje na mowę' : 'naciśnij mikrofon'}
+                </span>
+              </div>
+
+              <p className="mt-1 text-[10px] leading-relaxed text-slate-400">
+                {lang === 'en'
+                  ? '“Record sentence” records one answer and stops after silence. “Hands-Free mode” keeps the mic open, so every sentence is graded without clicking.'
+                  : '„Nagraj zdanie” nagrywa jedną odpowiedź i kończy po ciszy. „Tryb Hands-Free” trzyma mikrofon otwarty — każde zdanie jest oceniane bez klikania.'}
+              </p>
+
+              {micError && (
+                <div className="mt-2 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 px-3 py-2 text-[11px] text-rose-700 dark:text-rose-300">
+                  {micError}
+                </div>
+              )}
             </div>
 
             {/* Pillar 2: Personal Memory Power Drill Bonus Challenge */}
@@ -705,14 +770,28 @@ export const DailyPracticeView: React.FC<DailyPracticeViewProps> = ({
 
             {answerFeedback && (
               <div
-                className={`p-3 rounded-xl border text-xs font-medium flex items-center gap-2 ${
+                className={`p-3 rounded-xl border text-xs font-medium space-y-1.5 ${
                   answerFeedback.ok
                     ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                    : answerFeedback.issue && answerFeedback.issue !== 'ok'
+                    ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200'
                     : 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200'
                 }`}
               >
-                <Sparkles className="w-4 h-4 shrink-0" />
-                <span>{answerFeedback.msg}</span>
+                <div className="flex items-start gap-2">
+                  <Sparkles className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{answerFeedback.msg}</span>
+                </div>
+                {answerFeedback.heard && (
+                  <div className="pl-6 opacity-90">
+                    {lang === 'en' ? 'Heard' : 'Usłyszano'}: „{answerFeedback.heard}”
+                  </div>
+                )}
+                {answerFeedback.translation && (
+                  <div className="pl-6 opacity-90">
+                    {lang === 'en' ? 'Meaning (PL)' : 'Znaczenie (PL)'}: {answerFeedback.translation}
+                  </div>
+                )}
               </div>
             )}
 

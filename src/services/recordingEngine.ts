@@ -142,6 +142,15 @@ export async function transcribeUtterance(
     if (native && native.trim()) {
       return { transcript: native.trim(), source: 'android-native' };
     }
+
+    if (isStandaloneAndroidApk() && !(credentials.apiKey || '').trim()) {
+      return {
+        transcript: '',
+        error:
+          'APK nie ma serwera — wpisz klucz Gemini w Ustawieniach, aby transkrypcja działała na telefonie.',
+        source: 'android-native'
+      };
+    }
   }
 
   const res = await transcribeBilingualAudio({

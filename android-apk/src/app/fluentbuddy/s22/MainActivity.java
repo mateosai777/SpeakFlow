@@ -15,6 +15,8 @@ import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
+import java.util.Set;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
@@ -556,6 +558,40 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
+    /** Chooses the best installed TTS voice for a locale (quality first, then offline). */
+    private void applyBestVoiceForLocale(Locale locale) {
+        if (textToSpeech == null || locale == null) return;
+        try {
+            Set<Voice> voices = textToSpeech.getVoices();
+            if (voices == null || voices.isEmpty()) return;
+
+            Voice best = null;
+            int bestScore = Integer.MIN_VALUE;
+            for (Voice voice : voices) {
+                if (voice == null || voice.getLocale() == null) continue;
+                if (!voice.getLocale().getLanguage().equalsIgnoreCase(locale.getLanguage())) continue;
+                Set<String> features = voice.getFeatures();
+                if (features != null && features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) {
+                    continue;
+                }
+
+                int score = voice.getQuality() * 10;
+                if (!voice.isNetworkConnectionRequired()) score += 4;
+                if (features != null) {
+                    if (features.contains("networkTts")) score += 2;
+                    if (features.contains("no-network")) score += 1;
+                }
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = voice;
+                }
+            }
+            if (best != null) textToSpeech.setVoice(best);
+        } catch (Exception ignored) {
+            // keep the engine default voice
+        }
+    }
+
     private class AndroidTTSBridge {
         @JavascriptInterface
         public void speak(final String text, final String lang, final float rate, final float pitch, final String utteranceId) {
@@ -577,7 +613,13 @@ public class MainActivity extends Activity {
                         }
                     }
                     textToSpeech.setLanguage(locale);
-                    textToSpeech.setSpeechRate(Math.max(0.5f, Math.min(2.0f, rate)));
+                    // Pick the highest-quality installed voice for this locale; the
+                    // default voice can be the old low-quality Pico engine.
+                    applyBestVoiceForLocale(locale);
+                    boolean polish = "pl".equalsIgnoreCase(locale.getLanguage());
+                    float effectiveRate = Math.max(0.5f, Math.min(2.0f, rate));
+                    if (polish) effectiveRate = Math.max(0.85f, Math.min(1.1f, effectiveRate));
+                    textToSpeech.setSpeechRate(effectiveRate);
                     textToSpeech.setPitch(Math.max(0.5f, Math.min(2.0f, pitch)));
                     Bundle params = new Bundle();
                     params.putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceId);
@@ -653,6 +695,74 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Sends the WAV straight to Gemini (no CORS, no local /api dependency). */
+    private String geminiTranscribe(String wavBase64, String mimeType, String apiKey) {
+        if (apiKey == null || apiKey.trim().isEmpty() || wavBase64 == null) return null;
+        HttpURLConnection conn = null;
+        try {
+            String url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key="
+                + URLEncoder.encode(apiKey.trim(), "UTF-8");
+
+            JSONObject audio = new JSONObject();
+            JSONObject inline = new JSONObject();
+            inline.put("mime_type", (mimeType == null || mimeType.isEmpty()) ? "audio/wav" : mimeType);
+            inline.put("data", wavBase64);
+            audio.put("inline_data", inline);
+
+            JSONObject prompt = new JSONObject();
+            prompt.put("text", "Transcribe this speech exactly as spoken. The speaker mixes English with Polish. "
+                + "Return only the transcript, no quotes, no commentary.");
+
+            JSONArray parts = new JSONArray();
+            parts.put(audio);
+            parts.put(prompt);
+            JSONObject content = new JSONObject();
+            content.put("parts", parts);
+            JSONArray contents = new JSONArray();
+            contents.put(content);
+            JSONObject body = new JSONObject();
+            body.put("contents", contents);
+
+            byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setRequestMethod("POST");
+            conn.setDoOutput(true);
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(30000);
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            conn.getOutputStream().write(payload);
+
+            int code = conn.getResponseCode();
+            InputStream in = (code >= 200 && code < 300) ? conn.getInputStream() : conn.getErrorStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            if (in != null) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+                in.close();
+            }
+            if (code < 200 || code >= 300) return null;
+
+            JSONObject json = new JSONObject(out.toString("UTF-8"));
+            JSONArray candidates = json.optJSONArray("candidates");
+            if (candidates == null || candidates.length() == 0) return null;
+            JSONObject first = candidates.optJSONObject(0);
+            if (first == null) return null;
+            JSONObject contentOut = first.optJSONObject("content");
+            if (contentOut == null) return null;
+            JSONArray partsOut = contentOut.optJSONArray("parts");
+            if (partsOut == null || partsOut.length() == 0) return null;
+            String text = partsOut.optJSONObject(0) != null
+                ? partsOut.optJSONObject(0).optString("text", "")
+                : "";
+            return text == null ? null : text.trim();
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
     /**
      * Direct WAV → text transcription for the APK. The WebView hands us a 16 kHz
      * base64 WAV; we POST it to the same Express endpoint from Java so large
@@ -703,6 +813,16 @@ public class MainActivity extends Activity {
                         error = String.valueOf(e.getMessage());
                     } finally {
                         if (conn != null) conn.disconnect();
+                    }
+
+                    // The bundled build loads from fluentbuddy.local, where /api does
+                    // not exist — fall back to Gemini directly with the user's key.
+                    if (transcript == null || transcript.trim().isEmpty()) {
+                        String gemini = geminiTranscribe(wavBase64, mimeType, apiKey);
+                        if (gemini != null && !gemini.trim().isEmpty()) {
+                            transcript = gemini;
+                            error = null;
+                        }
                     }
 
                     final String finalTranscript = transcript;

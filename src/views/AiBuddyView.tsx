@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import {
   Mic,
   MicOff,
@@ -56,7 +56,8 @@ import {
   analyzeBuddySessionWithAI,
   fetchBuddyHints,
   translateAndExtractPhrase,
-  translateMessageToPolish
+  translateMessageToPolish,
+  correctSentence
 } from '../services/buddyApi';
 import {
   VoiceCaptureSession,
@@ -64,6 +65,9 @@ import {
 } from '../services/voiceCapture';
 import { transcribeUtterance, UtteranceRecorder } from '../services/recordingEngine';
 import { translateWord, lookupWordSync, normalizeWord } from '../services/wordTranslator';
+import { createStreamBatcher } from '../utils/streamThrottle';
+import { AudioLevelMeter } from '../components/AudioLevelMeter';
+import { extractRecoveredWords } from '../utils/recoveryWords';
 import {
   analyzeSessionMessages,
   calculateSpeakingRate,
@@ -147,6 +151,11 @@ export const AiBuddyView: React.FC<AiBuddyViewProps> = ({
   >({});
   const [selectedWordsByMsg, setSelectedWordsByMsg] = useState<Record<string, number[]>>({});
   /** Instant translation popover for a tapped word. */
+  const [showAllMessages, setShowAllMessages] = useState(false);
+  const [autoSavedWords, setAutoSavedWords] = useState<string[]>([]);
+  const [correctionsByMsg, setCorrectionsByMsg] = useState<
+    Record<string, { corrected: string; why: string }>
+  >({});
   const [wordPopover, setWordPopover] = useState<{
     msgId: string;
     word: string;
@@ -469,6 +478,12 @@ export const AiBuddyView: React.FC<AiBuddyViewProps> = ({
     streamingSpeakerRef.current = speaker;
 
     let streamedSoFar = '';
+    // Coalesce SSE deltas: full re-render per token is the main source of jank.
+    const streamBatcher = createStreamBatcher(fullText => {
+      setMessages(prev =>
+        prev.map(m => (m.id === streamMsgId ? { ...m, content: fullText, isStreaming: true } : m))
+      );
+    });
     streamMessageToBuddy(
       {
         message: triggerPrompt,
@@ -489,16 +504,14 @@ export const AiBuddyView: React.FC<AiBuddyViewProps> = ({
         onChunk: (delta, fullText) => {
           streamedSoFar = fullText;
           speaker.pushDelta(delta);
-          setMessages(prev =>
-            prev.map(m =>
-              m.id === streamMsgId ? { ...m, content: fullText, isStreaming: true } : m
-            )
-          );
+          streamBatcher.push(fullText);
         }
       }
     )
       .then(response => {
         const finalText = response.reply || streamedSoFar;
+        streamBatcher.cancel();
+        void autoSaveRecoveredWords(finalText, triggerPrompt);
         setMessages(prev =>
           prev.map(m =>
             m.id === streamMsgId
@@ -518,6 +531,7 @@ export const AiBuddyView: React.FC<AiBuddyViewProps> = ({
         activeAbortRef.current = null;
       })
       .catch(err => {
+        streamBatcher.cancel();
         setIsLoading(false);
         isLoadingRef.current = false;
         activeAbortRef.current = null;
@@ -941,6 +955,43 @@ export const AiBuddyView: React.FC<AiBuddyViewProps> = ({
     handleSendMessage(retryText, undefined, undefined, true);
   };
 
+  /** Extracts "Did you mean “receipt”?" targets and stores them as SRS cards. */
+  const autoSaveRecoveredWords = useCallback(
+    async (replyText: string, userText: string) => {
+      if (!buddySettings.wordRecoveryEnabled || !onSavePhraseFromChat) return;
+
+      const found = extractRecoveredWords(replyText);
+      if (found.length === 0) return;
+
+      const added: string[] = [];
+      for (const word of found.slice(0, 3)) {
+        const local = lookupWordSync(word);
+        const translation = local || (await translateWord(word, userText, {
+          apiKey: preferences.apiKey,
+          groqApiKey: preferences.groqApiKey
+        })).translation;
+        if (!translation) continue;
+        onSavePhraseFromChat({
+          phrase: word,
+          translation,
+          example: userText.slice(0, 160)
+        });
+        added.push(word);
+      }
+
+      if (added.length > 0) {
+        setAutoSavedWords(added);
+        setTimeout(() => setAutoSavedWords([]), 6000);
+      }
+    },
+    [
+      buddySettings.wordRecoveryEnabled,
+      onSavePhraseFromChat,
+      preferences.apiKey,
+      preferences.groqApiKey
+    ]
+  );
+
   const handleSendMessage = async (
     textToSend?: string,
     speechConfidence?: number,
@@ -988,6 +1039,23 @@ export const AiBuddyView: React.FC<AiBuddyViewProps> = ({
         wpm,
         fluencyMarkers
       };
+
+      if (buddySettings.correctionMode !== 'off' && text.split(/\s+/).filter(Boolean).length >= 3) {
+        const targetId = userMsg.id;
+        void correctSentence({
+          text,
+          apiKey: preferences.apiKey,
+          groqApiKey: preferences.groqApiKey,
+          primaryModel: preferences.primaryModel,
+          fallbackModel: preferences.fallbackModel
+        }).then(result => {
+          const corrected = (result.corrected || '').trim();
+          if (!corrected) return;
+          const normalize = (v: string) => v.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim();
+          if (normalize(corrected) === normalize(text)) return;
+          setCorrectionsByMsg(prev => ({ ...prev, [targetId]: { corrected, why: result.why } }));
+        });
+      }
 
       setMessages(prev => [
         ...prev,
@@ -1041,6 +1109,11 @@ export const AiBuddyView: React.FC<AiBuddyViewProps> = ({
     streamingSpeakerRef.current = speaker;
 
     let streamedSoFar = '';
+    const streamBatcher = createStreamBatcher(fullText => {
+      setMessages(prev =>
+        prev.map(m => (m.id === streamMsgId ? { ...m, content: fullText, isStreaming: true } : m))
+      );
+    });
 
     try {
       const response = await streamMessageToBuddy(
@@ -1063,11 +1136,7 @@ export const AiBuddyView: React.FC<AiBuddyViewProps> = ({
           onChunk: (delta, fullText) => {
             streamedSoFar = fullText;
             speaker.pushDelta(delta);
-            setMessages(prev =>
-              prev.map(m =>
-                m.id === streamMsgId ? { ...m, content: fullText, isStreaming: true } : m
-              )
-            );
+            streamBatcher.push(fullText);
           }
         }
       );
@@ -1082,6 +1151,8 @@ export const AiBuddyView: React.FC<AiBuddyViewProps> = ({
       }
 
       const finalText = response.reply || streamedSoFar;
+      streamBatcher.cancel();
+      void autoSaveRecoveredWords(finalText, text);
       setMessages(prev =>
         prev.map(m =>
           m.id === streamMsgId
@@ -1103,6 +1174,7 @@ export const AiBuddyView: React.FC<AiBuddyViewProps> = ({
       isLoadingRef.current = false;
       activeAbortRef.current = null;
     } catch (err: any) {
+      streamBatcher.cancel();
       setIsLoading(false);
       isLoadingRef.current = false;
       activeAbortRef.current = null;
@@ -1861,7 +1933,24 @@ export const AiBuddyView: React.FC<AiBuddyViewProps> = ({
             </p>
           </div>
         )}
-        {messages.map((msg) => {
+        {(() => {
+          const MAX_VISIBLE = 80;
+          const hiddenCount = Math.max(0, messages.length - MAX_VISIBLE);
+          const visible = showAllMessages ? messages : messages.slice(-MAX_VISIBLE);
+          return (
+            <>
+              {hiddenCount > 0 && !showAllMessages && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllMessages(true)}
+                  className="mx-auto px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                >
+                  {lang === 'en'
+                    ? `Show ${hiddenCount} earlier messages`
+                    : `Pokaż ${hiddenCount} wcześniejszych wiadomości`}
+                </button>
+              )}
+              {visible.map((msg) => {
           const savedFromMsg = savedPhrasesByMsg[msg.id] || [];
           const isSavingThis = savingMsgId === msg.id;
           const selectedIndices = selectedWordsByMsg[msg.id] || [];
@@ -2182,6 +2271,18 @@ export const AiBuddyView: React.FC<AiBuddyViewProps> = ({
                   </div>
                 )}
 
+                {msg.role === 'user' && correctionsByMsg[msg.id] && (
+                  <div className="mt-1.5 rounded-xl bg-white/15 border border-white/25 px-2.5 py-2 text-[11px] leading-snug">
+                    <div className="font-semibold flex items-start gap-1">
+                      <Check className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                      <span>{correctionsByMsg[msg.id].corrected}</span>
+                    </div>
+                    {correctionsByMsg[msg.id].why && correctionsByMsg[msg.id].why.toUpperCase() !== 'OK' && (
+                      <div className="opacity-80 mt-0.5">{correctionsByMsg[msg.id].why}</div>
+                    )}
+                  </div>
+                )}
+
                 {!msg.isStreaming && !msg.isError && (
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] opacity-90 pt-1.5 border-t border-current/10">
                     <div className="flex items-center gap-2 opacity-80">
@@ -2297,7 +2398,10 @@ export const AiBuddyView: React.FC<AiBuddyViewProps> = ({
               </div>
             </div>
           );
-        })}
+              })}
+            </>
+          );
+        })()}
         <div ref={messagesEndRef} />
       </div>
 
@@ -2528,6 +2632,16 @@ export const AiBuddyView: React.FC<AiBuddyViewProps> = ({
                 : 'Mikrofon na stałe'}
             </span>
           </button>
+
+          {(voicePhase !== 'idle' || isHandsFree) && (
+            <div className="shrink-0 pl-1">
+              <AudioLevelMeter
+                level={micLevel}
+                active={voicePhase === 'listening' || voicePhase === 'speaking'}
+                bars={10}
+              />
+            </div>
+          )}
 
           <input
             type="text"

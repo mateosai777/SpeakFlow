@@ -1,8 +1,8 @@
 {
-  "version": "3.25.3",
-  "buildNumber": 331,
-  "builtAt": "2026-12-04T23:42:28.812Z",
-  "commitHash": "9920e3b",
+  "version": "3.34.1",
+  "buildNumber": 344,
+  "builtAt": "2026-12-06T14:02:22.428Z",
+  "commitHash": "a9186e4",
   "githubRepo": "mateosai777/SpeakFlow",
   "githubBranch": "main",
   "files": [
@@ -17,24 +17,24 @@
       "size": 11064
     },
     {
-      "path": "assets/AnalyticsView-CkX4BN29.js",
-      "sha256": "9e392bcb9c74356012cd98b443f1fbfcf98e76ba538e2520ef99deb2b967c498",
-      "size": 42809
+      "path": "assets/AnalyticsView-Dx-qnEb0.js",
+      "sha256": "fab39af7dbdc9ea6c5f14430282198e8615680f15d0783b1c75387a5aa8cba21",
+      "size": 46684
     },
     {
-      "path": "assets/CustomTopicsView-CmBPIjJN.js",
-      "sha256": "362321109f9a03c3b98919e5a22f588746e930cd619b7fd99e9afd9694003ad4",
+      "path": "assets/CustomTopicsView-Dr0eunpB.js",
+      "sha256": "d7104dced6198400cd35339e2b8522b8f0e6133247ae693af0a2b104bc83cb0d",
       "size": 8612
     },
     {
-      "path": "assets/ScenariosView-_EP-9HF3.js",
-      "sha256": "0f33f1dda8b93cbf2f8812b5d1c352ae765e8ed27d8de10feec98ce122658c93",
-      "size": 21009
+      "path": "assets/ScenariosView-C-_H0Dnh.js",
+      "sha256": "e4cefc5dbe4e9d9bf32847d909aa3b17a381c9d471d295e5ac34435b147e7d6e",
+      "size": 21010
     },
     {
-      "path": "assets/SettingsView-DCAfQbO3.js",
-      "sha256": "1cf0c6b89499388a95d5d2cd05ed33ac51d49ae9ba501ced6bb0a50b7ee51378",
-      "size": 142070
+      "path": "assets/SettingsView-DRxFR8tp.js",
+      "sha256": "5f8293715064a38f533f427ed171ae42c4ec94d1b62fa51cad89c7ea14dfaabc",
+      "size": 159702
     },
     {
       "path": "assets/aistudio/Paste_November_27__2026_-_11_50AM_b560fd97",
@@ -52,14 +52,14 @@
       "size": 9001
     },
     {
-      "path": "assets/index-B1dRiL6W.css",
-      "sha256": "a39e8f978242031cba0e5547bef6285fa124c03f6b3da6ad153f262f819524f7",
-      "size": 123003
+      "path": "assets/index-DUY0hVkm.js",
+      "sha256": "6e1a0ec0d33db577f6b70e01fa52af3305f595a74f301000c509834bba99322a",
+      "size": 889675
     },
     {
-      "path": "assets/index-CMGzvNw0.js",
-      "sha256": "d3f30c8ccf589efa98605b7211959acdae4d93426652ae90c2cf7133f9001828",
-      "size": 849314
+      "path": "assets/index-DuB4LknQ.css",
+      "sha256": "6c6cbf7373300616f18d7211a44d49367ca149c30d986fa76c0a603a9ff19e24",
+      "size": 126730
     },
     {
       "path": "assets/wordDictionary-BbrsOo-X.js",
@@ -73,7 +73,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "1dd95cc7d5f59779735e896e4bdccca201d0822a6df05949266a26d3dee74cca",
+      "sha256": "538da8f6c82324789b52540c88edf655d46603411a8929b55926f7e391dd6329",
       "size": 1586
     },
     {
@@ -113,13 +113,18 @@
     },
     {
       "path": "sw.js",
-      "sha256": "a0540086988e607d483f9fa8fecc6f7e03d0d74595335510e06216e5a2b04ea8",
-      "size": 1875
+      "sha256": "38ab42a3080221f97ae50b279179c490c375407fa2516403b901f75aae86f15c",
+      "size": 1946
     },
     {
       "path": "twa-manifest.json",
-      "sha256": "aa48fd7a80dab4ab97c2c7339fc8e390bda8132eecb70508a2abd3b488b2f6e1",
+      "sha256": "4b83748875c001d764dc5bda261c8293b7d22759c3d09f560aab5475df7f74bf",
       "size": 2692
+    },
+    {
+      "path": "voice-processor.js",
+      "sha256": "893a129cb85b14412bcf88a8b047e90f1b4796cf01643ee8cdc28656d9980e99",
+      "size": 1123
     },
     {
       "path": "workbox-9c191d2f.js",

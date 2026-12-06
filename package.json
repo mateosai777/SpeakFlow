@@ -1,7 +1,7 @@
 {
   "name": "speakflow",
   "private": true,
-  "version": "3.25.3",
+  "version": "3.34.1",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
@@ -16,11 +16,12 @@
   "dependencies": {
     "@google/genai": "^3.6.1",
     "@tailwindcss/vite": "^4.3.3",
+    "@types/compression": "^1.8.1",
     "@vitejs/plugin-react": "^6.1.1",
+    "compression": "^1.8.2",
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
     "lucide-react": "^0.546.0",
-    "motion": "^12.23.24",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "tsx": "^4.21.0",

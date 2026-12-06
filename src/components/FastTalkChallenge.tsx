@@ -24,6 +24,8 @@ import { speakText } from '../services/aiService';
 import { VoiceCaptureSession, type CapturedUtterance } from '../services/voiceCapture';
 import { transcribeUtterance } from '../services/recordingEngine';
 import { mergeTranscripts } from '../utils/transcriptMerge';
+import { AudioLevelMeter } from './AudioLevelMeter';
+import { CLEAR_COMMAND_HINT_PL, CLEAR_COMMAND_HINT_EN } from '../utils/voiceCommands';
 import {
   evaluateFastTalkWithAI,
   FastTalkAiReport
@@ -182,7 +184,10 @@ export const FastTalkChallenge: React.FC<FastTalkChallengeProps> = ({
 
   // Configuration state
   const [phraseCount, setPhraseCount] = useState<FastTalkCount>(10);
-  const [timerSec, setTimerSec] = useState<FastTalkTimerSec>(5);
+  // Beginners need thinking time; B1+ must answer under pressure for automaticity.
+  const [timerSec, setTimerSec] = useState<FastTalkTimerSec>(() =>
+    preferences.level === 'A1' || preferences.level === 'A2' ? 5 : 3
+  );
   const [challengeMode, setChallengeMode] = useState<FastTalkChallengeMode>('pl_to_en');
   const [poolMode, setPoolMode] = useState<FastTalkPoolMode>('active_level');
   const [autoAdvanceOnMatch, setAutoAdvanceOnMatch] = useState<boolean>(true);
@@ -201,7 +206,9 @@ export const FastTalkChallenge: React.FC<FastTalkChallengeProps> = ({
   const [preStartCount, setPreStartCount] = useState<number>(3);
   const [roundPhrases, setRoundPhrases] = useState<PhraseItem[]>([]);
   const [currentIndex, setCurrentIndex] = useState<number>(0);
-  const [timeLeftMs, setTimeLeftMs] = useState<number>(5000);
+  const [timeLeftMs, setTimeLeftMs] = useState<number>(() =>
+    (preferences.level === 'A1' || preferences.level === 'A2' ? 5 : 3) * 1000
+  );
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [liveSpoken, setLiveSpoken] = useState<string>('');
   const [manualInput, setManualInput] = useState<string>('');
@@ -235,6 +242,18 @@ export const FastTalkChallenge: React.FC<FastTalkChallengeProps> = ({
   const aiSpokenRef = useRef<string>('');
   const pendingAttemptIndexRef = useRef<number | null>(null);
   const pendingAttemptTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  /** Wipes everything captured for the current card so the learner can restart. */
+  const clearCardTranscript = useCallback(() => {
+    aiSpokenRef.current = '';
+    carriedCardSpokenRef.current = '';
+    currentSpokenRef.current = '';
+    manualInputRef.current = '';
+    pendingAttemptIndexRef.current = null;
+    setLiveSpoken('');
+    setManualInput('');
+    setInstantMatchFlash(false);
+  }, []);
   const manualInputRef = useRef<string>('');
   const cardStartTimeRef = useRef<number>(Date.now());
   const roundStartTimeRef = useRef<number>(Date.now());
@@ -385,8 +404,11 @@ export const FastTalkChallenge: React.FC<FastTalkChallengeProps> = ({
 
         aiSpokenRef.current = mergeTranscripts(aiSpokenRef.current, text);
 
-        // Late audio for a card that already advanced → upgrade that attempt.
-        const pendingIdx = pendingAttemptIndexRef.current;
+        // Audio recorded before the current card started belongs to the previous
+        // attempt — never carry a stray word into the next card.
+        const startedAt = utterance.startedAtMs ?? Date.now() - utterance.durationMs;
+        const isLateUtterance = startedAt < cardStartTimeRef.current;
+        const pendingIdx = isLateUtterance ? pendingAttemptIndexRef.current : null;
         if (pendingIdx !== null && attemptsRef.current[pendingIdx]) {
           const updated = attemptsRef.current.map((attempt, idx) => {
             if (idx !== pendingIdx) return attempt;
@@ -800,6 +822,25 @@ export const FastTalkChallenge: React.FC<FastTalkChallengeProps> = ({
     ]
   );
 
+  // Space / Enter advances the card without waiting for the timer.
+  useEffect(() => {
+    if (phase !== 'running') return;
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        clearCardTranscript();
+        return;
+      }
+      if (event.code !== 'Space' && event.key !== 'Enter') return;
+      event.preventDefault();
+      recordCurrentAndAdvance();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [phase, recordCurrentAndAdvance, clearCardTranscript]);
+
   // Auto-advance early when user speaks the target phrase accurately
   useEffect(() => {
     if (phase !== 'running' || isPaused || !autoAdvanceOnMatch || advancingLockRef.current) return;
@@ -856,14 +897,11 @@ export const FastTalkChallenge: React.FC<FastTalkChallengeProps> = ({
   useEffect(() => {
     if (phase !== 'running' || isPaused) return;
 
+    // 250 ms is enough for a whole-second display; 50 ms meant 20 full re-renders
+    // of this 1.9k-line screen per second while a card was on screen.
     const interval = setInterval(() => {
-      setTimeLeftMs(prev => {
-        if (prev <= 60) {
-          return 0;
-        }
-        return prev - 50;
-      });
-    }, 50);
+      setTimeLeftMs(prev => (prev <= 250 ? 0 : prev - 250));
+    }, 250);
 
     return () => clearInterval(interval);
   }, [phase, isPaused]);
@@ -1344,6 +1382,7 @@ export const FastTalkChallenge: React.FC<FastTalkChallengeProps> = ({
           {/* Top Bar: Progress & Countdown Timer */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
+            <AudioLevelMeter level={micLevel} active={micActive} bars={10} />
               <span className="px-3 py-1 rounded-xl bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-400 text-xs font-extrabold tabular-nums">
                 {isEn
                   ? `Phrase ${currentIndex + 1} / ${roundPhrases.length}`
@@ -1393,7 +1432,7 @@ export const FastTalkChallenge: React.FC<FastTalkChallengeProps> = ({
           {/* Smooth Time Remaining Bar */}
           <div className="w-full h-3 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
             <div
-              className={`h-full transition-all duration-75 ${
+              className={`h-full transition-all duration-200 ease-linear ${
                 timeLeftMs <= 1200
                   ? 'bg-rose-600'
                   : timeLeftMs <= 2200
@@ -1535,7 +1574,15 @@ export const FastTalkChallenge: React.FC<FastTalkChallengeProps> = ({
               </button>
             </div>
 
-            <div className="min-h-[36px] flex items-center justify-center text-center">
+            <div className="min-h-[36px] flex items-center justify-center gap-2 text-center">
+              <button
+                type="button"
+                onClick={clearCardTranscript}
+                className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[10px] font-semibold text-slate-500 hover:text-rose-600 hover:border-rose-300 cursor-pointer shrink-0"
+                title={isEn ? CLEAR_COMMAND_HINT_EN : CLEAR_COMMAND_HINT_PL}
+              >
+                {isEn ? 'Clear' : 'Wyczyść'} (Esc)
+              </button>
               {liveSpoken ? (
                 <div className="fb-phrase-en text-base font-bold text-indigo-600 dark:text-indigo-300">
                   "{liveSpoken}"

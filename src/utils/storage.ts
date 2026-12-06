@@ -8,6 +8,7 @@ import {
   ExaminerLevel,
   ExaminerThresholdsMap,
   StrictnessThresholdConfig,
+  EnglishLevel,
 } from '../types';
 import { ALL_PHRASES, getPhraseLevel } from '../data';
 import { DEFAULT_APPEARANCE } from './appearance';
@@ -70,8 +71,9 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   personality: 'friendly',
   correctionIntensity: 'gentle',
   examinerLevel: 'medium',
+  autoTuneByLevel: true,
   examinerThresholds: DEFAULT_EXAMINER_THRESHOLDS,
-  dailyGoalMinutes: 15,
+  dailyGoalMinutes: 12,
   apiKey: '',
   primaryModel: 'gemini-3.1-flash-lite',
   fallbackModel: 'gemini-3.8-flash',
@@ -102,7 +104,31 @@ export function addDaysToDateKey(days: number, fromDate: Date = new Date()): str
   return getTodayDateKey(target);
 }
 
-const SRS_STEPS = [1, 3, 7, 14, 30];
+// Expanding intervals per spaced-practice meta-analysis (Kim, Language Learning 2022).
+const SRS_STEPS = [1, 3, 7, 16, 35, 60];
+
+/**
+ * Evidence-based defaults per CEFR level (docs/RESEARCH_LEARNING_APPS.md):
+ * beginners get more thinking time and a slower model; B1+ moves to pressure
+ * and native pace; strictness rises with level.
+ */
+export function getRecommendedSettingsForLevel(level: EnglishLevel): {
+  silenceTimeoutSeconds: number;
+  speechRate: number;
+  examinerLevel: ExaminerLevel;
+} {
+  switch (level) {
+    case 'A1':
+    case 'A2':
+      return { silenceTimeoutSeconds: 3, speechRate: 0.9, examinerLevel: 'low' };
+    case 'B1':
+      return { silenceTimeoutSeconds: 2.5, speechRate: 0.95, examinerLevel: 'medium' };
+    case 'B2':
+      return { silenceTimeoutSeconds: 2.5, speechRate: 1.0, examinerLevel: 'medium' };
+    default:
+      return { silenceTimeoutSeconds: 2.5, speechRate: 1.0, examinerLevel: 'high' };
+  }
+}
 
 export function computeNextSrsState(currentIntervalDays?: number): {
   srsIntervalDays: number;
@@ -111,7 +137,7 @@ export function computeNextSrsState(currentIntervalDays?: number): {
 } {
   const today = getTodayDateKey();
   const prev = currentIntervalDays || 0;
-  const nextStep = SRS_STEPS.find(step => step > prev) ?? 30;
+  const nextStep = SRS_STEPS.find(step => step > prev) ?? SRS_STEPS[SRS_STEPS.length - 1];
   return {
     srsIntervalDays: nextStep,
     nextReviewAt: addDaysToDateKey(nextStep),

@@ -30,8 +30,17 @@ import { useBuddyMemory } from './hooks/useBuddyMemory';
 import type { BuddySettings, BuddyAnalystReport, ActiveScenarioContext } from './types/buddy';
 import { LanguageProvider } from './i18n/LanguageContext';
 import { translate } from './i18n/translations';
+import { primeVoicesCache } from './services/aiService';
+import {
+  getStreakReminder,
+  notificationPermission,
+  requestNotificationPermission,
+  showStreakNotification
+} from './services/reminders';
+import { getRecommendedSettingsForLevel } from './utils/storage';
 import { Header } from './components/Header';
 import { BottomNav } from './components/BottomNav';
+import { DailySessionPanel } from './components/DailySessionPanel';
 import { HandsFreeAudioCoachModal } from './components/HandsFreeAudioCoachModal';
 import { AppUpdatePrompt } from './components/AppUpdatePrompt';
 import {
@@ -201,15 +210,57 @@ export default function App() {
     loadStorage('sessions', INITIAL_SESSIONS)
   );
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
+  const [showDailySession, setShowDailySession] = useState(false);
+  const [newWordLimitNotice, setNewWordLimitNotice] = useState(false);
+  const [remindersEnabled, setRemindersEnabled] = useState(
+    () => notificationPermission() === 'granted'
+  );
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine
+  );
 
-  // Persist active chat across tab switches and page reloads within the session
   useEffect(() => {
-    try {
-      const toPersist = chatMessages.filter(m => !m.isStreaming).slice(-50);
-      sessionStorage.setItem(ACTIVE_CHAT_STORAGE_KEY, JSON.stringify(toPersist));
-    } catch {
-      // Ignore storage quota errors
-    }
+    primeVoicesCache();
+  }, []);
+
+  // Keep silence timeout / speech rate / strictness aligned with the CEFR level
+  // unless the learner turned auto-tuning off.
+  useEffect(() => {
+    if (preferences.autoTuneByLevel === false) return;
+    const recommended = getRecommendedSettingsForLevel(preferences.level);
+    const needsUpdate =
+      Math.abs((preferences.silenceTimeoutSeconds ?? 3) - recommended.silenceTimeoutSeconds) > 0.01 ||
+      Math.abs((preferences.speechRate ?? 0.95) - recommended.speechRate) > 0.001 ||
+      preferences.examinerLevel !== recommended.examinerLevel;
+    if (needsUpdate) updatePreferences(recommended);
+  }, [preferences.level, preferences.autoTuneByLevel]);
+
+
+  useEffect(() => {
+    const goOnline = () => setIsOnline(true);
+    const goOffline = () => setIsOnline(false);
+    window.addEventListener('online', goOnline);
+    window.addEventListener('offline', goOffline);
+    return () => {
+      window.removeEventListener('online', goOnline);
+      window.removeEventListener('offline', goOffline);
+    };
+  }, []);
+
+  // Persist active chat across tab switches and page reloads within the session.
+  // Debounced 800 ms and skipped while a reply streams: previously every SSE delta
+  // serialized 50 messages on the main thread.
+  useEffect(() => {
+    if (chatMessages.some(m => m.isStreaming)) return;
+    const timer = setTimeout(() => {
+      try {
+        const toPersist = chatMessages.filter(m => !m.isStreaming).slice(-50);
+        sessionStorage.setItem(ACTIVE_CHAT_STORAGE_KEY, JSON.stringify(toPersist));
+      } catch {
+        // Ignore storage quota errors
+      }
+    }, 800);
+    return () => clearTimeout(timer);
   }, [chatMessages]);
 
   // Sync state to localStorage & document attributes
@@ -320,6 +371,19 @@ export default function App() {
   // Unified deduplicated add/refresh phrase handler
   const handleAddPhrase = useCallback((item: PhraseItem) => {
     const todayKey = getTodayDateKey();
+    // Soft cap: >8 new phrases a day measurably hurts retention (review:new 4:1).
+    try {
+      const limitKey = `fluent_buddy_new_words_${todayKey}`;
+      const addedToday = Number(localStorage.getItem(limitKey) || '0');
+      if (addedToday >= 8) {
+        setNewWordLimitNotice(true);
+        setTimeout(() => setNewWordLimitNotice(false), 6000);
+      } else {
+        localStorage.setItem(limitKey, String(addedToday + 1));
+      }
+    } catch {
+      // storage unavailable — skip the counter
+    }
     const cleanNew = item.phrase.trim().toLowerCase().replace(/[.!?]+$/, '');
     if (!cleanNew) return;
     setPhrases(prev => {
@@ -923,6 +987,33 @@ export default function App() {
   }, [handleLaunchEspresso90s]);
 
   const uiLang = preferences.uiLanguage || 'pl';
+  const streakReminder = useMemo(
+    () =>
+      getStreakReminder({
+        streakDays: effectiveStats.streakDays,
+        minutesToday: effectiveStats.minutesToday
+      }),
+    [effectiveStats.streakDays, effectiveStats.minutesToday]
+  );
+
+  // One local notification per day when the streak is about to break.
+  useEffect(() => {
+    if (!remindersEnabled) return;
+    const state = getStreakReminder({
+      streakDays: effectiveStats.streakDays,
+      minutesToday: effectiveStats.minutesToday
+    });
+    if (!state.atRisk) return;
+    const key = `fluent_buddy_streak_notified_${new Date().toISOString().slice(0, 10)}`;
+    try {
+      if (localStorage.getItem(key)) return;
+      localStorage.setItem(key, '1');
+    } catch {
+      return;
+    }
+    showStreakNotification(effectiveStats.streakDays, preferences.uiLanguage === 'en');
+  }, [remindersEnabled, effectiveStats.streakDays, effectiveStats.minutesToday]);
+
 
   const lazyFallback = (
     <div className="max-w-4xl mx-auto px-4 py-12 text-center text-xs text-slate-400">
@@ -936,6 +1027,35 @@ export default function App() {
       onChangeLang={nextLang => updatePreferences({ uiLanguage: nextLang })}
     >
       <div className="fb-app-shell min-h-screen bg-[#F7F8FC] dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 font-sans transition-colors antialiased">
+        {!isOnline && (
+          <div className="sticky top-0 z-50 bg-amber-500 text-slate-950 text-xs font-semibold px-4 py-2 text-center">
+            {uiLang === 'en'
+              ? 'No internet connection — voice recognition and AI replies need the network.'
+              : 'Brak połączenia z internetem — rozpoznawanie mowy i odpowiedzi AI wymagają sieci.'}
+          </div>
+        )}
+        {newWordLimitNotice && (
+          <div className="sticky top-0 z-40 bg-indigo-600 text-white text-xs font-semibold px-4 py-2 text-center">
+            {uiLang === 'en'
+              ? 'You added 8 new phrases today — review them before adding more (4:1 review ratio).'
+              : 'Dodałeś dziś 8 nowych fraz — najpierw je powtórz, zanim dodasz kolejne (proporcja powtórki:nowe 4:1).'}
+          </div>
+        )}
+        {!remindersEnabled && streakReminder.atRisk && (
+          <div className="sticky top-0 z-40 bg-amber-500 text-slate-950 text-xs font-semibold px-4 py-2 flex items-center justify-center gap-3">
+            <span>{uiLang === 'en' ? streakReminder.messageEn : streakReminder.messagePl}</span>
+            <button
+              type="button"
+              onClick={async () => {
+                const granted = await requestNotificationPermission();
+                setRemindersEnabled(granted);
+              }}
+              className="px-2 py-1 rounded-lg bg-slate-950/15 hover:bg-slate-950/25 font-bold cursor-pointer"
+            >
+              {uiLang === 'en' ? 'Enable reminders' : 'Włącz przypomnienia'}
+            </button>
+          </div>
+        )}
         <Header
           preferences={preferences}
           onUpdatePreferences={updatePreferences}
@@ -963,6 +1083,7 @@ export default function App() {
                 setPracticeInitialMode('fast_talk');
                 setActiveTab('practice');
               }}
+              onStartDailySession={() => setShowDailySession(true)}
               onLaunchEspresso90s={handleLaunchEspresso90s}
               onOpenAudioCoach={() => setShowDashboardAudioCoach(true)}
               onStartPreChatPriming={() => handleStartPreChatPriming()}
@@ -1097,6 +1218,26 @@ export default function App() {
 
         {/* Launch-time OTA check: shows "vOLD -> vNEW" when a newer release exists */}
         <AppUpdatePrompt />
+
+        <DailySessionPanel
+          open={showDailySession}
+          dueCount={dueTodayCount}
+          onClose={() => setShowDailySession(false)}
+          onOpenReview={() => {
+            setPracticeInitialMode('standard');
+            setActiveTab('practice');
+          }}
+          onStartFastTalk={() => {
+            setEspressoSubset(null);
+            setPracticeInitialMode('fast_talk');
+            setActiveTab('practice');
+            setShowDailySession(false);
+          }}
+          onOpenConversation={() => {
+            setActiveTab('buddy');
+            setShowDailySession(false);
+          }}
+        />
 
         <BottomNav
           activeTab={activeTab}

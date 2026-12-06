@@ -1,0 +1,50 @@
+# Głosy naturalne i osobowość AI Buddy
+
+Stan: **3.34.0 (build 343)**.
+
+---
+
+## 1. Skąd biorą się głosy
+
+| Warstwa | Głosy | Koszt | Uwagi |
+|---|---|---|---|
+| Systemowe (przeglądarka / Android TTS) | wszystko, co ma urządzenie | darmo | jakość zależy od pakietu mowy |
+| **Chmurowe Gemini** (nowe) | **30 prebuilt voices** (Kore, Puck, Charon, Fenrir, Leda, Aoede, Zephyr, Callirrhoe, Orus, Enceladus, … Sulafat) | klucz Gemini | identyczne na każdym urządzeniu, naturalne |
+
+Modele TTS z fallbackiem: `gemini-3.8-flash-tts` → `gemini-3.1-flash-tts-preview` → `gemini-2.5-flash-preview-tts`.
+
+## 2. Jak wybrać
+
+Ustawienia → **„Głosy wielojęzyczne: EN i PL"**:
+
+1. Górne selektory — głosy **systemowe** (osobno EN i PL).
+2. Blok **„Głosy chmurowe Gemini"** — osobno EN i PL; wybór zapisuje się jako `gemini:<Nazwa>`.
+3. „Odsłuchaj" gra próbkę wybranym głosem; „Przetestuj oba głosy (EN → PL)" sprawdza oba.
+
+Bez klucza Gemini aplikacja automatycznie wraca do głosu systemowego (żadnego cichego błędu).
+
+### Jak to działa technicznie
+
+```
+speakText() → pref = gemini:Kore
+  → POST /api/tts {text, voice, apiKey}
+  → Gemini (PCM 24 kHz mono) → nagłówek WAV → base64
+  → <audio> z playbackRate = wybrana prędkość
+  (błąd/brak klucza → speakText z allowCloud=false, czyli głos systemowy)
+```
+
+Tekst jest przycinany do 600 znaków na żądanie, `rate` z Ustawień działa przez `playbackRate`.
+
+## 3. Gdzie wybiera się osobowość AI Buddy
+
+Ustawienia → **„AI Buddy: osobowości, korekta i CEFR"** → pierwsze pole **„Osobowość używana w AI Buddy"**
+(Alex / Sarah / David / Victoria / Liam / Max). Wybór obowiązuje od następnej wiadomości.
+
+Ten sam wybór jest też dostępny w panelu AI Buddy (karty osobowości) i w sekcji „Osobowość & Prompt dla AI Buddy".
+Edytujesz tam prompt każdej osobowości — zmiana nie wymaga restartu.
+
+## 4. Ograniczenia
+
+- Głosy chmurowe wymagają internetu i klucza Gemini; w APK bez sieci wracają do systemowych.
+- TTS jest płatny za znaki (Gemini); cache po stronie klienta nie jest jeszcze dodany.
+- Systemowe głosy PL wymagają pakietu mowy w systemie (Android: Syntezator mowy → dane głosowe).

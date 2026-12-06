@@ -1,4 +1,5 @@
 import express from 'express';
+import compression from 'compression';
 import http from 'http';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
@@ -48,6 +49,9 @@ const __dirname = path.dirname(__filename);
 
 async function startServer() {
   const app = express();
+  // gzip/brotli for HTML, JS, CSS, JSON and OTA manifests. The main bundle is
+  // 852 kB raw vs 241 kB gzipped, so this is the biggest transfer win on LAN.
+  app.use(compression({ threshold: 1024 }));
   app.use(express.json({ limit: '4mb' }));
 
   // Lightweight per-IP sliding-window rate limiter for /api/* (60 requests / minute)
@@ -453,6 +457,31 @@ Return ONLY valid JSON:
   });
 
   // Translate full chat message to Polish (/api/buddy/translate-message)
+  app.post('/api/tts', async (req, res) => {
+    try {
+      const { text, voice, language, apiKey } = req.body || {};
+      const effectiveKey = String(apiKey || process.env.GEMINI_API_KEY || '').trim();
+      if (!effectiveKey) {
+        return res.status(400).json({ error: 'BRAK_KLUCZA', message: 'Podaj klucz Gemini w Ustawieniach, aby użyć głosów chmurowych.' });
+      }
+      if (!String(text || '').trim()) {
+        return res.status(400).json({ error: 'EMPTY_TEXT' });
+      }
+      const { synthesizeSpeech } = await import('./server/buddy/buddy.tts');
+      const audio = await synthesizeSpeech({
+        text: String(text).slice(0, 600),
+        voice: String(voice || 'Kore'),
+        language: language === 'pl' ? 'pl' : 'en',
+        apiKey: effectiveKey
+      });
+      res.json(audio);
+    } catch (error: any) {
+      const code = String(error?.message || '');
+      const status = code.includes('QUOTA') || code.includes('429') ? 429 : 502;
+      res.status(status).json({ error: 'TTS_FAILED', message: code.slice(0, 300) });
+    }
+  });
+
   app.post('/api/buddy/translate-message', async (req, res) => {
     try {
       const { text, apiKey, primaryModel, fallbackModel, aiProvider, groqApiKey, groqModel } = req.body || {};
@@ -567,6 +596,64 @@ Return ONLY valid JSON:
       return res.status(500).json({
         error: rawMsg.startsWith('{') ? 'Błąd modelu AI podczas tłumaczenia słowa.' : rawMsg
       });
+    }
+  });
+
+  // Post-turn correction card: one short corrected sentence + one-line reason.
+  const correctionCache = new Map<string, { corrected: string; why: string }>();
+  app.post('/api/buddy/correct', async (req, res) => {
+    try {
+      const { text, apiKey, groqApiKey, aiProvider, primaryModel, fallbackModel } = req.body || {};
+      const clean = typeof text === 'string' ? text.trim() : '';
+      if (!clean || clean.length < 8 || clean.length > 600) {
+        return res.status(400).json({ error: 'Brak zdania do sprawdzenia.' });
+      }
+
+      const cached = correctionCache.get(clean);
+      if (cached) return res.json(cached);
+
+      const effectiveApiKey = (apiKey || process.env.GEMINI_API_KEY || '').trim();
+      const effectiveGroqKey = resolveGroqApiKey(groqApiKey);
+      if (!effectiveApiKey && !effectiveGroqKey) {
+        return res.status(400).json({ error: 'Brak klucza API do korekty.' });
+      }
+
+      const ai = effectiveApiKey ? createGeminiClient(effectiveApiKey) : null;
+      const prompt = [
+        'Popraw zdanie ucznia angielskiego. Zachowaj jego sens i poziom.',
+        'Odpowiedz w dokladnie dwoch liniach:',
+        'POPRAWIONE: <zdanie po angielsku>',
+        'DLACZEGO: <jedna krotka linia po polsku, max 12 slow, nazwij regule>',
+        'Jesli zdanie jest juz poprawne, powtorz je w POPRAWIONE i w DLACZEGO napisz "OK".',
+        '',
+        `Zdanie: ${clean}`
+      ].join('\n');
+
+      const { response } = await generateWithFallback(
+        ai,
+        primaryModel || DEFAULT_PRIMARY_MODEL,
+        fallbackModel || DEFAULT_FALLBACK_MODEL,
+        { contents: prompt, config: { temperature: 0.1, maxOutputTokens: 140 } },
+        effectiveApiKey,
+        { aiProvider, groqApiKey: effectiveGroqKey }
+      );
+
+      const raw = String(response.text || '');
+      const correctedMatch = raw.match(/POPRAWIONE:\s*(.+)/i);
+      const whyMatch = raw.match(/DLACZEGO:\s*(.+)/i);
+      const corrected = (correctedMatch?.[1] || '').trim().replace(/^["'„”]|["'„”]$/g, '');
+      const why = (whyMatch?.[1] || '').trim();
+
+      if (!corrected) {
+        return res.status(502).json({ error: 'Nie udało się poprawić zdania.' });
+      }
+
+      const payload = { corrected, why: why || '' };
+      correctionCache.set(clean, payload);
+      return res.json(payload);
+    } catch (error: any) {
+      const msg = String(error?.message || '');
+      return res.status(500).json({ error: msg.startsWith('{') ? 'Błąd modelu AI podczas korekty.' : msg });
     }
   });
 
@@ -1579,7 +1666,25 @@ Return ONLY valid JSON matching this structure:
 
   if (process.env.NODE_ENV === 'production') {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
+    // Hashed asset filenames never change → let the browser keep them forever.
+    app.use(
+      '/assets',
+      express.static(path.join(distPath, 'assets'), {
+        maxAge: '1y',
+        immutable: true,
+        etag: true
+      })
+    );
+    app.use(
+      express.static(distPath, {
+        maxAge: '1h',
+        etag: true,
+        setHeaders: res => {
+          // Entry points must revalidate so updates and SW changes land.
+          res.setHeader('Cache-Control', 'no-cache');
+        }
+      })
+    );
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });

@@ -167,6 +167,7 @@ export const HandsFreeAudioCoachModal: React.FC<HandsFreeAudioCoachModalProps> =
 
   const isRunningRef = useRef<boolean>(false);
   const isPausedRef = useRef<boolean>(false);
+  const currentPhraseForLoopRef = useRef<string>('');
   isPausedRef.current = isPaused;
   const recognitionRef = useRef<any>(null);
   const coachRecorderRef = useRef<UtteranceRecorder | null>(null);
@@ -292,6 +293,56 @@ export const HandsFreeAudioCoachModal: React.FC<HandsFreeAudioCoachModalProps> =
     }
   };
 
+  /** Waits for the learner: stops early as soon as the target phrase matches. */
+  const waitForAttempt = useCallback(async (maxMs: number) => {
+    let remaining = maxMs;
+    const step = 250;
+    setCountdownSec(Math.ceil(remaining / 1000));
+    while (remaining > 0 && isRunningRef.current && !matchedCurrentRef.current) {
+      await new Promise(r => setTimeout(r, step));
+      if (!isRunningRef.current) break;
+      if (isPausedRef.current) continue;
+      remaining -= step;
+      setCountdownSec(Math.max(0, Math.ceil(remaining / 1000)));
+    }
+    return matchedCurrentRef.current;
+  }, []);
+
+  /** Narrator asks the learner to repeat: instruction in app language, model in English. */
+  const requestRepeat = useCallback(
+    async (attempt: 1 | 2) => {
+      setStage('speaking_en');
+      stopMic();
+      if (lang === 'en') {
+        await speakEnglishModel(attempt === 1 ? 'Listen and repeat.' : 'One more time. Listen and repeat.', preferences);
+      } else {
+        await speakPolishPrompt(attempt === 1 ? 'Posłuchaj i powtórz.' : 'Jeszcze raz. Posłuchaj i powtórz.', 1.02);
+      }
+      if (!isRunningRef.current) return;
+      await speakEnglishModel(currentPhraseForLoopRef.current || '', preferences);
+      if (!isRunningRef.current) return;
+    },
+    [lang, preferences, stopMic]
+  );
+
+  const quoteAttempt = useCallback(async () => {
+    if (lang === 'en') {
+      await speakEnglishModel('Great, that was correct!', preferences);
+    } else {
+      await speakPolishPrompt('Świetnie! Poprawnie.', 1.02);
+    }
+  }, [lang, preferences]);
+
+  const markMissed = useCallback(async () => {
+    if (lang === 'en') {
+      await speakEnglishModel('Remember this phrase:', preferences);
+    } else {
+      await speakPolishPrompt('Zapamiętaj to zdanie:', 1.02);
+    }
+    if (!isRunningRef.current) return;
+    await speakEnglishModel(currentPhraseForLoopRef.current || '', preferences);
+  }, [lang, preferences]);
+
   const buildInitialQueue = () => {
     const levelPool = phrases.filter(p => matchesActivePhraseLevel(p, preferences.level));
     const duePool = levelPool.filter(p => isPhraseDueToday(p) && p.status !== 'Mastered');
@@ -352,46 +403,62 @@ export const HandsFreeAudioCoachModal: React.FC<HandsFreeAudioCoachModalProps> =
         }
         if (!isRunningRef.current) return;
 
-        // STEP 2: User Turn (3s / 4s / 6s pause + continuous mic)
+        // STEP 2: ask and wait for the answer
+        currentPhraseForLoopRef.current = phraseItem.phrase;
         setStage('user_turn');
         playAudioCoachChime('prompt');
         startBackgroundMicForTarget(phraseItem.phrase, phraseItem.id);
-        await waitSecondsWithPauseSupport(pauseSeconds);
+        const firstAttemptOk = await waitForAttempt(Math.max(6000, pauseSeconds * 1000));
         if (!isRunningRef.current) return;
 
-        // Pillar 3 (5-25-120 Intra-Session Recall): If user missed and Pillar 3 is enabled, re-insert +2 cards later!
-        const retriesSoFar = recallCountMapRef.current[phraseItem.id] || 0;
-        if (
-          appearance.enablePillar3IntraSessionRecall &&
-          listenWithMic &&
-          !matchedCurrentRef.current &&
-          retriesSoFar < 1
-        ) {
-          recallCountMapRef.current[phraseItem.id] = retriesSoFar + 1;
-          const insertPos = Math.min(workingQueue.length, idx + 3);
-          workingQueue = [
-            ...workingQueue.slice(0, insertPos),
-            { item: phraseItem, isRecallRetry: true },
-            ...workingQueue.slice(insertPos)
-          ];
-          setQueue(workingQueue);
+        let finalOk = firstAttemptOk;
+        let repeatsUsed = 0;
+
+        // Up to two repeat requests; never a third.
+        while (!finalOk && repeatsUsed < 2 && isRunningRef.current) {
+          repeatsUsed += 1;
+          stopMic();
+          await requestRepeat(repeatsUsed as 1 | 2);
+          if (!isRunningRef.current) return;
+          setStage('user_turn');
+          startBackgroundMicForTarget(phraseItem.phrase, phraseItem.id);
+          finalOk = await waitForAttempt(6000);
+          if (!isRunningRef.current) return;
         }
 
-        // STEP 3: Native English model (TTS en-US / en-GB)
+        if (finalOk) {
+          stopMic();
+          await quoteAttempt();
+          if (!isRunningRef.current) return;
+        } else {
+          // Pillar 3 (5-25-120 Intra-Session Recall): re-insert +3 cards later once.
+          const retriesSoFar = recallCountMapRef.current[phraseItem.id] || 0;
+          if (
+            appearance.enablePillar3IntraSessionRecall &&
+            listenWithMic &&
+            retriesSoFar < 1
+          ) {
+            recallCountMapRef.current[phraseItem.id] = retriesSoFar + 1;
+            const insertPos = Math.min(workingQueue.length, idx + 3);
+            workingQueue = [
+              ...workingQueue.slice(0, insertPos),
+              { item: phraseItem, isRecallRetry: true },
+              ...workingQueue.slice(insertPos)
+            ];
+            setQueue(workingQueue);
+          }
+          await markMissed();
+          if (!isRunningRef.current) return;
+        }
+
+        // STEP 3: show the phrase once more with the example, then move on
         setStage('speaking_en');
         stopMic();
-        await speakEnglishModel(phraseItem.phrase, preferences);
-        if (!isRunningRef.current) return;
-
         if (readExampleToo && phraseItem.example) {
           await speakEnglishModel(phraseItem.example, preferences);
           if (!isRunningRef.current) return;
         }
-
-        // STEP 4: Echo / Shadowing pause (3s) so user repeats after native speaker
-        setStage('echo_turn');
-        startBackgroundMicForTarget(phraseItem.phrase, phraseItem.id);
-        await waitSecondsWithPauseSupport(3);
+        await waitSecondsWithPauseSupport(1);
         stopMic();
         if (!isRunningRef.current) return;
 
@@ -624,7 +691,7 @@ export const HandsFreeAudioCoachModal: React.FC<HandsFreeAudioCoachModalProps> =
                 {stage === 'speaking_pl' && (
                   <>
                     <Volume2 className="w-4 h-4 animate-pulse" />
-                    <span>{isEn ? '1/4 Polish Question...' : '1/4 Lektor pyta po polsku...'}</span>
+                    <span>{isEn ? 'Narrator asks — listen…' : 'Lektor pyta — słuchaj…'}</span>
                   </>
                 )}
                 {stage === 'user_turn' && (
@@ -632,8 +699,8 @@ export const HandsFreeAudioCoachModal: React.FC<HandsFreeAudioCoachModalProps> =
                     <Mic className="w-4 h-4 text-emerald-400 animate-ping" />
                     <span>
                       {isEn
-                        ? `2/4 YOUR TURN! Speak in English (${countdownSec}s)`
-                        : `2/4 TWOJA KOLEJ! Powiedz po angielsku (${countdownSec}s)`}
+                        ? `YOUR TURN! Speak in English (${countdownSec}s)`
+                        : `TWOJA KOLEJ! Powiedz po angielsku (${countdownSec}s)`}
                     </span>
                   </>
                 )}
@@ -641,7 +708,7 @@ export const HandsFreeAudioCoachModal: React.FC<HandsFreeAudioCoachModalProps> =
                   <>
                     <Volume2 className="w-4 h-4 text-teal-400 animate-pulse" />
                     <span>
-                      {isEn ? '3/4 Native English Model...' : '3/4 Wzorzec lektora angielskiego...'}
+                      {isEn ? 'Narrator repeats the model — listen and repeat…' : 'Lektor powtarza wzorzec — posłuchaj i powtórz…'}
                     </span>
                   </>
                 )}

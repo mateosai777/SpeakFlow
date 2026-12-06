@@ -29,6 +29,7 @@ interface DashboardViewProps {
   dueTodayCount?: number;
   onNavigate: (tab: string) => void;
   onLaunchFastTalk?: () => void;
+  onStartDailySession?: () => void;
   onLaunchEspresso90s?: () => void;
   onOpenAudioCoach?: () => void;
   onStartPreChatPriming?: () => void;
@@ -44,6 +45,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   dueTodayCount = 0,
   onNavigate,
   onLaunchFastTalk,
+  onStartDailySession,
   onLaunchEspresso90s,
   onOpenAudioCoach,
   onStartPreChatPriming,
@@ -91,6 +93,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </p>
           </div>
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto shrink-0">
+            {onStartDailySession && (
+              <button
+                type="button"
+                onClick={onStartDailySession}
+                className="min-h-[48px] px-5 py-3.5 rounded-2xl bg-white/15 hover:bg-white/25 backdrop-blur border border-white/25 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-all whitespace-nowrap cursor-pointer"
+              >
+                <Clock className="w-5 h-5" />
+                <span>{t('dash.dailySession')}</span>
+              </button>
+            )}
             {onLaunchFastTalk && (
               <button
                 type="button"

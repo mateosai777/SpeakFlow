@@ -1,4 +1,11 @@
-import { resolveVoiceForSpeech } from './voiceCatalog';
+import {
+  resolveVoiceForSpeech,
+  resolvePolishVoice,
+  isPolishSpeechText,
+  isPolishPresetId
+} from './voiceCatalog';
+import { getVoicePreference } from '../utils/voicePrefs';
+import { speakCloud, stopCloudSpeech } from './cloudTts';
 import { isStandaloneAndroidApk } from '../utils/androidBridge';
 import { verifyGeminiKeyStandalone, verifyGroqKeyStandalone } from './standaloneAiFallback';
 
@@ -168,8 +175,29 @@ function clearActiveTimers() {
   }
 }
 
+/** Voice list is stable per page load; calling getVoices() per utterance costs ~50-100 ms on Android. */
+let cachedVoices: SpeechSynthesisVoice[] = [];
+export function primeVoicesCache(): void {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  const refresh = () => {
+    const list = window.speechSynthesis.getVoices();
+    if (list && list.length > 0) cachedVoices = list;
+  };
+  refresh();
+  window.speechSynthesis.addEventListener?.('voiceschanged', refresh);
+}
+
+function getVoicesCached(): SpeechSynthesisVoice[] {
+  if (cachedVoices.length > 0) return cachedVoices;
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
+  const list = window.speechSynthesis.getVoices();
+  if (list && list.length > 0) cachedVoices = list;
+  return list || [];
+}
+
 export function stopSpeaking() {
   activeSpeakGeneration++;
+  stopCloudSpeech();
   clearActiveTimers();
   activeUtterance = null;
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -220,10 +248,20 @@ function buildUtterance(
   voiceURI: string = '',
   pitch?: number
 ): SpeechSynthesisUtterance {
-  const utterance = new SpeechSynthesisUtterance(sanitizeForSpeech(text));
+  const polish = isPolishSpeechText(text);
+  const utterance = new SpeechSynthesisUtterance(sanitizeForSpeech(text, { polish }));
   const safeVoiceURI = voiceURI.startsWith('gemini:') ? '' : voiceURI;
-  const voices = window.speechSynthesis.getVoices();
-  const { voice: selectedVoice, preset, lang } = resolveVoiceForSpeech(voices, safeVoiceURI, accent);
+  const voices = getVoicesCached();
+
+  // Per-language preference wins; a Polish picker entry must never drive English
+  // speech (and vice versa), so cross-language values are dropped.
+  const storedPl = getVoicePreference('pl');
+  const storedEn = getVoicePreference('en');
+  const englishSafeURI = isPolishPresetId(safeVoiceURI) ? '' : safeVoiceURI;
+  const resolved = polish
+    ? resolvePolishVoice(voices, storedPl || safeVoiceURI)
+    : resolveVoiceForSpeech(voices, storedEn || englishSafeURI, accent);
+  const { voice: selectedVoice, preset, lang } = resolved;
 
   const storedPitch = getStoredSpeechPitch();
   const effectivePitch =
@@ -233,15 +271,43 @@ function buildUtterance(
       ? storedPitch
       : preset?.defaultPitch ?? 1.0;
 
-  utterance.rate = Math.min(2, Math.max(0.5, rate || preset?.defaultRate || 0.95));
-  utterance.pitch = Math.min(2, Math.max(0.5, effectivePitch));
-  utterance.lang = selectedVoice?.lang || lang;
+  const rawRate = rate || preset?.defaultRate || 0.95;
+  // Polish neural voices become metallic when sped up; keep them in the human band.
+  utterance.rate = polish
+    ? Math.min(1.1, Math.max(0.8, rawRate))
+    : Math.min(2, Math.max(0.5, rawRate));
+  // Flatten pitch for Polish — Chrome's pl-PL voice over-modulates above ~1.05.
+  utterance.pitch = polish
+    ? Math.min(1.06, Math.max(0.94, effectivePitch))
+    : Math.min(2, Math.max(0.5, effectivePitch));
+  utterance.lang = polish ? (selectedVoice?.lang || 'pl-PL') : selectedVoice?.lang || lang;
 
   if (selectedVoice) {
     utterance.voice = selectedVoice;
   }
 
   return utterance;
+}
+
+/** Sentence-level chunks so Polish gets real pauses instead of one long robot run. */
+function splitPolishProsody(text: string): string[] {
+  const clean = text.trim();
+  if (!clean) return [];
+
+  const sentences = clean.match(/[^.!?…]+[.!?…]*/g) || [clean];
+  const parts: string[] = [];
+
+  for (const sentence of sentences) {
+    const trimmed = sentence.trim();
+    if (!trimmed) continue;
+    if (trimmed.length <= 180) {
+      parts.push(trimmed);
+      continue;
+    }
+    parts.push(...splitLongChunk(trimmed));
+  }
+
+  return parts.length > 0 ? parts : [clean];
 }
 
 /**
@@ -277,7 +343,8 @@ export function speakText(
   rate: number = 0.95,
   voiceURI: string = '',
   pitch?: number,
-  callbacks?: SpeakCallbacks
+  callbacks?: SpeakCallbacks,
+  allowCloud = true
 ) {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
     callbacks?.onEnd?.();
@@ -292,17 +359,45 @@ export function speakText(
 
   stopSpeaking();
   const myGen = activeSpeakGeneration;
-  const utterance = buildUtterance(cleanText, accent, rate, voiceURI, pitch);
-  activeUtterance = utterance;
+  const polish = isPolishSpeechText(cleanText);
+
+  // Cloud voice (gemini:<Voice>) — natural on every device. Falls back to the
+  // system voice when there is no key, no quota or no network.
+  const cloudPref = polish ? getVoicePreference('pl') : getVoicePreference('en');
+  if (allowCloud && cloudPref.startsWith('gemini:')) {
+    const voiceId = cloudPref.slice('gemini:'.length) || 'Kore';
+    callbacks?.onStart?.();
+    void speakCloud(cleanText, voiceId, {
+      rate,
+      apiKey: typeof localStorage !== 'undefined' ? localStorage.getItem('fluent_buddy_api_key') || '' : '',
+      onEnd: callbacks?.onEnd
+    }).then(started => {
+      if (!started && myGen === activeSpeakGeneration) {
+        speakText(text, accent, rate, '', pitch, callbacks, false);
+      }
+    });
+    return;
+  }
+
+  // Polish: speak sentence by sentence with a short breath so prosody is human
+  // instead of one flat robotic run. English keeps the existing single pass.
+  const parts = polish ? splitPolishProsody(cleanText) : [cleanText];
+  const utterances = parts
+    .map(part => buildUtterance(part, accent, rate, voiceURI, pitch))
+    .filter(Boolean);
+  if (utterances.length === 0) {
+    callbacks?.onEnd?.();
+    return;
+  }
+  activeUtterance = utterances[0];
 
   let finished = false;
+  let started = false;
   const finishOnce = (isErr = false) => {
     if (finished || myGen !== activeSpeakGeneration) return;
     finished = true;
     clearActiveTimers();
-    if (activeUtterance === utterance) {
-      activeUtterance = null;
-    }
+    activeUtterance = null;
     if (isErr) {
       callbacks?.onError?.();
     }
@@ -314,12 +409,13 @@ export function speakText(
     clearActiveTimers();
     const maxExpectedMs = Math.max(
       7000,
-      Math.round((wordCount * 1050) / Math.max(0.6, utterance.rate)) + 5000
+      Math.round((wordCount * 1050) / Math.max(0.6, utterances[0]?.rate || 0.9)) +
+        5000 +
+        utterances.length * 400
     );
     activeSafetyTimer = setTimeout(() => {
       if (finished || myGen !== activeSpeakGeneration) return;
-      if (window.speechSynthesis.speaking) {
-        // Still genuinely speaking — extend instead of cutting off early
+      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
         activeSafetyTimer = setTimeout(() => finishOnce(false), 3000);
       } else {
         finishOnce(false);
@@ -327,16 +423,38 @@ export function speakText(
     }, maxExpectedMs);
   };
 
-  utterance.onstart = () => {
-    if (myGen === activeSpeakGeneration) {
-      callbacks?.onStart?.();
-      scheduleSpeakingWatchdog();
+  const playAt = (index: number) => {
+    if (finished || myGen !== activeSpeakGeneration) return;
+    const utterance = utterances[index];
+    if (!utterance) {
+      finishOnce(false);
+      return;
     }
-  };
-  utterance.onend = () => finishOnce(false);
-  utterance.onerror = () => finishOnce(true);
+    activeUtterance = utterance;
 
-  // Initial startup watchdog (generous 8s in case browser voice engine takes a moment)
+    utterance.onstart = () => {
+      if (myGen !== activeSpeakGeneration) return;
+      if (!started) {
+        started = true;
+        callbacks?.onStart?.();
+        scheduleSpeakingWatchdog();
+      }
+    };
+    utterance.onend = () => {
+      if (finished || myGen !== activeSpeakGeneration) return;
+      if (index + 1 < utterances.length) {
+        // 130 ms breath between Polish sentences; seamless for English chunks.
+        setTimeout(() => playAt(index + 1), polish ? 130 : 0);
+      } else {
+        finishOnce(false);
+      }
+    };
+    utterance.onerror = () => finishOnce(true);
+
+    window.speechSynthesis.speak(utterance);
+  };
+
+  // Initial startup watchdog (generous 8s in case the voice engine takes a moment)
   activeSafetyTimer = setTimeout(() => {
     if (finished || myGen !== activeSpeakGeneration) return;
     if (!window.speechSynthesis.speaking) {
@@ -346,7 +464,7 @@ export function speakText(
     }
   }, 8000);
 
-  window.speechSynthesis.speak(utterance);
+  playAt(0);
 }
 
 export interface StreamingSpeaker {

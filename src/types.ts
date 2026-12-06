@@ -131,6 +131,8 @@ export interface UserPreferences {
   useCustomPrompt: boolean;
   darkMode: boolean;
   silenceTimeoutSeconds: number;
+  /** When true, silence timeout / speech rate / strictness follow the CEFR level. */
+  autoTuneByLevel?: boolean;
   speechRate: number;
   speechPitch?: number;
   selectedVoiceURI: string;
