@@ -34,6 +34,7 @@ import {
 import { listVoiceOptions, getVoicePreference, setVoicePreference } from '../utils/voicePrefs';
 import { MultilingualVoiceSection } from '../components/MultilingualVoiceSection';
 import { BuddyPromptEditor } from '../components/BuddyPromptEditor';
+import { DriveSettingsCard } from '../components/DriveSettingsCard';
 import {
   SYSTEM_VOICE_PRESETS,
   classifySystemVoice,
@@ -1587,6 +1588,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </SettingsSection>
 
       {/* Phrase Database Sync Card */}
+      <SettingsSection
+        open={!collapsedSections['drive']}
+        title="Tryb Samochodowy"
+        collapseLabel={t('settings.collapse')}
+        expandLabel={t('settings.expand')}
+        onToggle={() => toggleSection('drive')}
+      >
+        <DriveSettingsCard />
+      </SettingsSection>
+
       <SettingsSection open={!collapsedSections['sync']} title={t('settings.section.sync')} collapseLabel={t('settings.collapse')} expandLabel={t('settings.expand')} onToggle={() => toggleSection('sync')}>
       <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 sm:p-8 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-4">
         <div className="flex items-center gap-3">

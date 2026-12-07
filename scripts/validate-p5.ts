@@ -74,15 +74,18 @@ function makeDeps(script: Array<string | null>) {
 
 async function runSession(script: Array<string | null>) {
   const { deps, spokenPl, spokenEn, chimes } = makeDeps(script);
-  let result: DriveSessionResult | null = null;
-  deps.onFinish = r => {
-    result = r;
+  const box: { result: DriveSessionResult | null } = { result: null };
+  const sessionDeps = {
+    ...deps,
+    onFinish: (r: DriveSessionResult) => {
+      box.result = r;
+    }
   };
-  const session = new DriveSession(deps);
+  const session = new DriveSession(sessionDeps);
   await session.start(items);
   const started = Date.now();
-  while (!result && Date.now() - started < 5000) await new Promise(r => setTimeout(r, 20));
-  return { result, spokenPl, spokenEn, chimes };
+  while (!box.result && Date.now() - started < 5000) await new Promise(r => setTimeout(r, 20));
+  return { result: box.result, spokenPl, spokenEn, chimes };
 }
 
 (async () => {

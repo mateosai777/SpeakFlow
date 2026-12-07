@@ -113,6 +113,7 @@ javac --release 11 \
   -classpath "$ANDROID_JAR" \
   -d "$WORK/classes" \
   android-apk/src/app/fluentbuddy/s22/MainActivity.java \
+  android-apk/src/app/fluentbuddy/s22/DriveAudioService.java \
   "$WORK/gen/app/fluentbuddy/s22/R.java"
 
 "$BT/d8" --min-api 26 --lib "$ANDROID_JAR" --output "$WORK/dex" "$WORK/classes/app/fluentbuddy/s22/"*.class

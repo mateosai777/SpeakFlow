@@ -187,6 +187,35 @@ export class DriveSession {
 
       let result: DriveItemResult['result'] = 'missed';
 
+      // Shadow mode: the model is played immediately, the learner repeats it.
+      if (this.config.mode === 'shadow') {
+        await this.deps.speakEn(item.english, this.config.modelRate);
+        if (runId !== this.runId) return;
+        const heard = await this.deps.listen({
+          maxMs: this.config.answerWindowMs,
+          onLevel: level => this.deps.onState({ ...this.state, micLevel: level })
+        });
+        if (runId !== this.runId) return;
+        const transcript = heard?.transcript?.trim() || '';
+        const evaluation = evaluateAnswer(item.english, transcript);
+        attempts.push({ transcript, verdict: evaluation.verdict, ratio: evaluation.ratio, attempt: 0 });
+        if (evaluation.verdict === 'ok') {
+          this.deps.chime('ok');
+          const praise = pickPraise(this.lastPraiseIndex);
+          this.lastPraiseIndex = praise.index;
+          await this.deps.speakPl(praise.text, this.config.promptRate);
+          result = 'first';
+        } else {
+          this.deps.chime('miss');
+          await this.deps.speakPl('Jeszcze raz.', this.config.promptRate);
+          await this.deps.speakEn(item.english, this.config.modelRate);
+          result = 'missed';
+        }
+        if (runId !== this.runId) return;
+        this.results.push({ phraseId: item.phraseId, attempts, result });
+        continue;
+      }
+
       for (let attempt = 0; attempt <= 2; attempt++) {
         if (runId !== this.runId) return;
         await this.waitWhilePaused();

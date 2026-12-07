@@ -1,6 +1,8 @@
 package app.fluentbuddy.s22;
 
 import android.Manifest;
+import android.content.Context;
+import android.media.AudioManager;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -56,6 +58,7 @@ public class MainActivity extends Activity {
     private static final int REQ_RECORD_AUDIO = 4001;
 
     private WebView webView;
+    private static MainActivity instance;
     private Handler mainHandler;
     private File otaWwwDir;
 
@@ -75,6 +78,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        instance = this;
         mainHandler = new Handler(Looper.getMainLooper());
         otaWwwDir = new File(getFilesDir(), "ota_www");
         if (!otaWwwDir.exists()) {
@@ -170,6 +174,7 @@ public class MainActivity extends Activity {
         webView.addJavascriptInterface(new AndroidSTTBridge(), "AndroidSTT");
         webView.addJavascriptInterface(new AndroidAudioTranscribeBridge(), "AndroidAudioTranscribe");
         webView.addJavascriptInterface(new AndroidAppBridge(), "AndroidNativeApp");
+        webView.addJavascriptInterface(new DriveBridge(), "SpeakFlowDrive");
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -769,6 +774,54 @@ public class MainActivity extends Activity {
      * base64 bodies never travel through WebView fetch (which silently fails on
      * some Android builds), then call back into JS.
      */
+    /** Pushes audio-focus / Bluetooth events into the Drive Mode UI. */
+    public static void emitDriveEvent(final String json) {
+        final MainActivity activity = instance;
+        if (activity == null) return;
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (activity.webView == null) return;
+                String js = "window.__onSpeakFlowDriveEvent && window.__onSpeakFlowDriveEvent("
+                        + org.json.JSONObject.quote(json) + ");";
+                activity.webView.evaluateJavascript(js, null);
+            }
+        });
+    }
+
+    private class DriveBridge {
+        @JavascriptInterface
+        public void startForeground() {
+            try {
+                Intent intent = new Intent(MainActivity.this, DriveAudioService.class);
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    MainActivity.this.startForegroundService(intent);
+                } else {
+                    MainActivity.this.startService(intent);
+                }
+            } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
+        public void stopForeground() {
+            try {
+                MainActivity.this.stopService(new Intent(MainActivity.this, DriveAudioService.class));
+            } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
+        public void requestDuck(final boolean duck) {
+            try {
+                AudioManager manager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                if (manager != null) {
+                    manager.adjustStreamVolume(AudioManager.STREAM_MUSIC,
+                            duck ? AudioManager.ADJUST_LOWER : AudioManager.ADJUST_RAISE,
+                            0);
+                }
+            } catch (Exception ignored) {}
+        }
+    }
+
     private class AndroidAudioTranscribeBridge {
         @JavascriptInterface
         public void transcribe(final String wavBase64, final String mimeType, final String apiKey, final String groqApiKey) {

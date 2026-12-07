@@ -35,6 +35,7 @@ export type TabType =
   | 'scenarios'
   | 'phrasebook'
   | 'practice'
+  | 'drive'
   | 'custom'
   | 'analytics'
   | 'settings';

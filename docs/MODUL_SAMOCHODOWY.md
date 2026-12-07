@@ -1,6 +1,6 @@
 # Moduł Samochodowy (Drive Mode) — propozycja rozbudowy
 
-Stan wyjściowy: **3.40.0 / 355**. Dokument opisuje funkcjonalność i plan wdrożenia; kod nie został jeszcze zmieniony.
+Stan: **3.41.0 / 356 — MVP wdrożone** (widok, pętla, ustawienia, historia, serwis Android).
 
 ---
 
@@ -108,6 +108,20 @@ Ta pętla **już istnieje** w `src/components/HandsFreeAudioCoachModal.tsx` (fun
 └──────────────────────────────┘
 ```
 Wszystko inne ukryte. Ekran gaśnie po 15 s (`wakeLock` tylko na czas mówienia).
+
+## 6a. Stan wdrożenia (3.41.0)
+
+| Element | Status |
+|---|---|
+| `types/drive.ts`, `driveEngine.ts` (ocena 0.70/0.50, komendy, podsumowanie) | ✅ |
+| `driveSession.ts` (pętla: prompt → odpowiedź → 2 powtórki → pochwała/pominięte; tryb Cień) | ✅ |
+| `useDriveSession.ts` (TTS, nagrywanie, historia, MediaSession, wake lock) | ✅ |
+| `DriveModeView.tsx` + kafelek na Start + sekcja Ustawień | ✅ |
+| `DriveAudioService.java` (foreground, audio focus, MediaSession, BECOMING_NOISY) | ✅ w APK |
+| Komendy głosowe dalej / powtórz / stop / wolniej / głośniej | ✅ |
+| Kalibracja szumu (pole w Ustawieniach) | ⏳ P1 — parametr zapisany, niepodłączony do VAD |
+| Sterowanie z kierownicy (MediaSession prev/next) | ✅ basic |
+| Testy `validate-p5` | 23/23 |
 
 ## 7. Fazy
 

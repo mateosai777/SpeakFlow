@@ -7,6 +7,14 @@ Legenda: `[x]` wdrożone i zweryfikowane, `[~]` wdrożone, wymaga testu na urzą
 
 ---
 
+## 3.41.0 — Moduł Samochodowy (MVP)
+
+- [x] **Silnik** — `driveEngine.ts` (normalizacja, ocena 0.70/0.50, komendy głosowe, podsumowanie) + `driveSession.ts` (pętla z maks. 2 powtórkami, tryb Cień).
+- [x] **Hook + audio** — `useDriveSession`, earcony, wake lock, MediaSession, mostek Android.
+- [x] **UI** — `DriveModeView` (5 trybów, 2 duże przyciski, VU-meter), kafelek na Start, sekcja Ustawień z 9 opcjami, historia 30 sesji.
+- [x] **Android** — `DriveAudioService` (foreground mediaPlayback, audio focus, BECOMING_NOISY, wake lock) + `DriveBridge` w `MainActivity`.
+- [x] **Testy** — `validate-p5` 23/23 (ocena, komendy, symulowane sesje).
+
 ## 3.40.0 — opóźnienia głosów chmurowych
 
 - [x] **Prefetch 2 fragmentów** — żądania PL/EN lecą równolegle (test: oba `fetch` w tej samej ms), zamiast czekać na koniec odtwarzania.
