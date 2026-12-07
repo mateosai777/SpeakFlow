@@ -20,37 +20,40 @@ function context(): AudioContext | null {
 export function playDriveEarcon(kind: DriveEarcon): void {
   const ctx = context();
   if (!ctx) return;
-  const now = ctx.currentTime;
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.connect(gain);
-  gain.connect(ctx.destination);
-  osc.type = 'sine';
-  gain.gain.setValueAtTime(0.0001, now);
-  gain.gain.exponentialRampToValueAtTime(0.18, now + 0.02);
+  try {
+    // Chrome suspends the context until a user gesture; resume on demand.
+    if (ctx.state === 'suspended') void ctx.resume();
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.type = 'sine';
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.18, now + 0.02);
 
-  if (kind === 'prompt') {
-    osc.frequency.setValueAtTime(660, now);
-    osc.frequency.setValueAtTime(880, now + 0.06);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
-    osc.stop(now + 0.14);
-  } else if (kind === 'ok') {
-    osc.frequency.setValueAtTime(523.25, now);
-    osc.frequency.setValueAtTime(783.99, now + 0.09);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
-    osc.stop(now + 0.2);
-  } else if (kind === 'retry') {
-    osc.frequency.setValueAtTime(440, now);
-    osc.frequency.setValueAtTime(330, now + 0.1);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
-    osc.stop(now + 0.22);
-  } else {
-    osc.frequency.setValueAtTime(220, now);
-    osc.frequency.setValueAtTime(196, now + 0.13);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.26);
-    osc.stop(now + 0.28);
+    const plan: Record<DriveEarcon, { steps: Array<[number, number]>; stopAt: number }> = {
+      prompt: { steps: [[660, 0], [880, 0.06]], stopAt: 0.14 },
+      ok: { steps: [[523.25, 0], [783.99, 0.09]], stopAt: 0.2 },
+      retry: { steps: [[440, 0], [330, 0.1]], stopAt: 0.22 },
+      miss: { steps: [[220, 0], [196, 0.13]], stopAt: 0.28 }
+    };
+    const { steps, stopAt } = plan[kind];
+
+    // start() must precede stop(), otherwise WebAudio throws and kills the loop.
+    osc.start(now);
+    steps.forEach(([frequency, offset]) => osc.frequency.setValueAtTime(frequency, now + offset));
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + stopAt);
+    osc.stop(now + stopAt + 0.02);
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        gain.disconnect();
+      } catch {}
+    };
+  } catch {
+    // An earcon must never break a driving session.
   }
-  osc.start(now);
 }
 
 export async function acquireWakeLock(): Promise<void> {

@@ -1,6 +1,7 @@
 /** Drive Mode: pure scoring + full-session simulation with fake audio. */
 import { evaluateAnswer, normalizeAnswer, parseDriveCommand, summarize } from '../src/services/driveEngine';
 import { DriveSession } from '../src/services/driveSession';
+import { playDriveEarcon } from '../src/services/driveAudio';
 import type { DriveItem, DriveSessionResult } from '../src/types/drive';
 
 let failures = 0;
@@ -8,6 +9,16 @@ const check = (name: string, cond: boolean, detail = '') => {
   console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${cond ? '' : ` — ${detail}`}`);
   if (!cond) failures += 1;
 };
+
+/* ---------------- earcon safety ---------------- */
+let earconThrew = false;
+try {
+  playDriveEarcon('prompt');
+  playDriveEarcon('ok');
+} catch {
+  earconThrew = true;
+}
+check('earcon nie rzuca wyjątku bez WebAudio', !earconThrew);
 
 /* ---------------- scoring ---------------- */
 check('exact answer ok', evaluateAnswer('I would like a coffee', 'I would like a coffee').verdict === 'ok');
