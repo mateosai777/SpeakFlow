@@ -232,7 +232,7 @@ function collectDistFiles(dir: string, baseDir: string, out: OtaFileEntry[] = []
   return out;
 }
 
-export async function generateOtaManifest(rootDir: string): Promise<OtaManifest> {
+export async function generateOtaManifest(rootDir: string, options: { persist?: boolean } = {}): Promise<OtaManifest> {
   const distDir = path.resolve(rootDir, 'dist');
   const publicDir = path.resolve(rootDir, 'public');
   const gh = loadGitHubConfig(rootDir);
@@ -242,6 +242,7 @@ export async function generateOtaManifest(rootDir: string): Promise<OtaManifest>
     f => f.path !== 'ota-manifest.json'
   );
 
+  const persist = options.persist !== false;
   const manifest: OtaManifest = {
     version: release.version,
     buildNumber: release.build,
@@ -253,14 +254,14 @@ export async function generateOtaManifest(rootDir: string): Promise<OtaManifest>
   };
 
   try {
-    if (fs.existsSync(distDir)) {
+    if (persist && fs.existsSync(distDir)) {
       fs.writeFileSync(
         path.join(distDir, 'ota-manifest.json'),
         JSON.stringify(manifest, null, 2),
         'utf-8'
       );
     }
-    if (fs.existsSync(publicDir)) {
+    if (persist && fs.existsSync(publicDir)) {
       fs.writeFileSync(
         path.join(publicDir, 'ota-manifest.json'),
         JSON.stringify(manifest, null, 2),

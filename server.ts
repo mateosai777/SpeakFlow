@@ -1594,7 +1594,7 @@ Return ONLY valid JSON matching this structure:
   // 1. OTA Manifest endpoint (/api/ota/manifest and /ota-manifest.json)
   app.get(['/api/ota/manifest', '/ota-manifest.json'], async (_req, res) => {
     try {
-      const manifest = await generateOtaManifest(__dirname);
+      const manifest = await generateOtaManifest(__dirname, { persist: false });
       res.setHeader('Cache-Control', 'no-cache');
       return res.json(manifest);
     } catch (err: any) {
@@ -1627,7 +1627,7 @@ Return ONLY valid JSON matching this structure:
       }
       const release = readAppRelease(__dirname);
       const gitStatus = await getGitStatusSummary(__dirname);
-      const manifest = await generateOtaManifest(__dirname);
+      const manifest = await generateOtaManifest(__dirname, { persist: false });
       const apkFile = path.resolve(__dirname, 'public', 'SpeakFlow-Android.apk');
       const apkStats = fs.existsSync(apkFile) ? fs.statSync(apkFile) : null;
       const payload = {
