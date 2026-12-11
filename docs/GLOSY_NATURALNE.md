@@ -119,5 +119,5 @@ W bloku „Głosy chmurowe Gemini" jest przycisk **„Sprawdź dostępność"**:
 ## 4. Ograniczenia
 
 - Głosy chmurowe wymagają internetu i klucza Gemini; w APK bez sieci wracają do systemowych.
-- TTS jest płatny za znaki (Gemini); cache po stronie klienta nie jest jeszcze dodany.
+- TTS jest płatny za znaki (Gemini); klient ma cache LRU 40 (3.40.0), serwer cache 1 h z eviction (3.42.0).
 - Systemowe głosy PL wymagają pakietu mowy w systemie (Android: Syntezator mowy → dane głosowe).

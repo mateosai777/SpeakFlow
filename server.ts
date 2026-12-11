@@ -50,6 +50,8 @@ const __dirname = path.dirname(__filename);
 async function startServer() {
   const app = express();
   app.disable('x-powered-by');
+  // Caddy proxies from 127.0.0.1; trust its X-Forwarded-For so rate limits are per client.
+  app.set('trust proxy', 'loopback');
   // Baseline security headers. CSP stays permissive enough for Vite's inlined
   // modulepreload/style tags but blocks framing and MIME sniffing.
   app.use((_req, res, next) => {
@@ -76,20 +78,22 @@ async function startServer() {
   app.use('/api', (req, res, next) => {
     const ip = String(req.ip || req.socket?.remoteAddress || 'local');
     const now = Date.now();
-    const timestamps = (rateBuckets.get(ip) || []).filter(ts => now - ts < apiRateWindowMs);
-    // OTA clients pull dozens of files; chat/TTS are the expensive ones.
-    const ceiling = req.path.startsWith('/ota/file')
-      ? 300
+    // Separate buckets per route class: an OTA pull must not exhaust chat quota.
+    const routeClass = req.path.startsWith('/ota/file')
+      ? 'ota'
       : req.path.startsWith('/tts') || req.path.startsWith('/buddy/transcribe')
-      ? 15
-      : apiRateMax;
+      ? 'audio'
+      : 'api';
+    const bucketKey = `${ip}|${routeClass}`;
+    const timestamps = (rateBuckets.get(bucketKey) || []).filter(ts => now - ts < apiRateWindowMs);
+    const ceiling = routeClass === 'ota' ? 300 : routeClass === 'audio' ? 15 : apiRateMax;
     if (timestamps.length >= ceiling) {
       return res.status(429).json({
         error: 'Zbyt wiele zapytań w ciągu minuty. Odczekaj chwilę i spróbuj ponownie.'
       });
     }
     timestamps.push(now);
-    rateBuckets.set(ip, timestamps);
+    rateBuckets.set(bucketKey, timestamps);
     if (rateBuckets.size > 500) {
       for (const [key, list] of rateBuckets.entries()) {
         if (list.every(ts => now - ts >= apiRateWindowMs)) {
@@ -120,7 +124,7 @@ async function startServer() {
         aiProvider,
         groqApiKey,
         groqModel
-      } = req.body;
+      } = req.body || {};
 
       if (
         typeof message !== 'string' ||
@@ -310,12 +314,17 @@ async function startServer() {
         aiProvider,
         groqApiKey,
         groqModel
-      } = req.body;
+      } = req.body || {};
+
+      const safeHistory = Array.isArray(history) ? history.slice(-50) : [];
+      if (safeHistory.some((m: any) => typeof m?.text === 'string' && m.text.length > 2000)) {
+        return res.status(413).json({ error: 'Historia rozmowy jest zbyt długa.' });
+      }
 
       const effectiveApiKey = (apiKey || process.env.GEMINI_API_KEY || '').trim();
       const effectiveGroqKey = resolveGroqApiKey(groqApiKey);
       const lastModelMsg = Array.isArray(history)
-        ? [...history].reverse().find((m: any) => m.role === 'model')?.text || ''
+        ? [...safeHistory].reverse().find((m: any) => m.role === 'model')?.text || ''
         : '';
 
       const fallbackHints = scenarioContext?.keyPhrases?.length
@@ -422,6 +431,9 @@ Return ONLY valid JSON:
 
       const effectiveApiKey = (apiKey || process.env.GEMINI_API_KEY || '').trim();
       const effectiveGroqKey = resolveGroqApiKey(groqApiKey);
+      if ((fullMessage || '').length > 2000 || (selectedText || '').length > 500) {
+        return res.status(413).json({ error: 'Tekst jest zbyt długi.' });
+      }
       const targetPhrase = (selectedText || '').trim() || (fullMessage || '').split(/(?<=[.!?])\s+/)[0] || '';
 
       if (!effectiveApiKey && !effectiveGroqKey) {
@@ -488,7 +500,10 @@ Return ONLY valid JSON:
       if (!String(text || '').trim()) {
         return res.status(400).json({ error: 'EMPTY_TEXT' });
       }
-      const cacheKey = `${String(voice || 'Kore')}::${String(text).trim().slice(0, 600)}`;
+      const quality = req.body?.quality === 'best' ? 'best' : 'fast';
+      const languageTag = language === 'pl' ? 'pl' : 'en';
+      const normalizedVoice = String(voice || 'Kore').trim() || 'Kore';
+      const cacheKey = `${quality}|${languageTag}|${normalizedVoice}|${String(text).trim().slice(0, 600)}`;
       const cached = ttsCache.get(cacheKey);
       if (cached && Date.now() - cached.at < 3_600_000) {
         return res.json({
@@ -504,10 +519,15 @@ Return ONLY valid JSON:
         text: String(text).slice(0, 600),
         voice: String(voice || 'Kore'),
         language: language === 'pl' ? 'pl' : 'en',
-        quality: req.body?.quality === 'best' ? 'best' : 'fast',
+        quality,
         apiKey: effectiveKey
       });
-      if (ttsCache.size > 50) ttsCache.clear();
+      // Evict the oldest entry instead of flushing the whole cache.
+      while (ttsCache.size >= 50) {
+        const oldest = ttsCache.keys().next().value;
+        if (!oldest) break;
+        ttsCache.delete(oldest);
+      }
       ttsCache.set(cacheKey, { ...audio, at: Date.now() });
       res.json(audio);
     } catch (error: any) {
@@ -916,6 +936,9 @@ Return ONLY valid JSON:
       const cleanTopic = typeof topic === 'string' ? topic.trim() : '';
       const cleanDesc = typeof description === 'string' ? description.trim() : '';
 
+      if (cleanDesc.length > 1500) {
+        return res.status(413).json({ error: 'Opis tematu jest zbyt długi (maks. 1500 znaków).' });
+      }
       if (!cleanTopic || cleanTopic.length > 200) {
         return res.status(400).json({ error: 'Podaj poprawny temat (maks. 200 znaków).' });
       }
@@ -1041,8 +1064,12 @@ Return ONLY valid JSON:
         return res.status(400).json({ error: 'Invalid Buddy settings' });
       }
 
-      if (!Array.isArray(messages)) {
+      if (!Array.isArray(messages) || messages.length > 60) {
         return res.status(400).json({ error: 'Invalid messages array' });
+      }
+      const oversized = messages.some((m: any) => typeof m?.text !== 'string' || m.text.length > 2000);
+      if (oversized) {
+        return res.status(413).json({ error: 'Wiadomości są zbyt długie (maks. 2000 znaków każda).' });
       }
 
       const report = await analyzeBuddyConversation({
@@ -1531,7 +1558,10 @@ Return ONLY valid JSON matching this structure:
 
   // CORS middleware for /api/ota/* and /api/app-update/* so compiled Android APK (https://fluentbuddy.local) can fetch OTA updates directly
   app.use(['/api/ota', '/api/app-update'], (req, res, next) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
+    // OTA payloads may be fetched cross-origin by the APK; app-update state may not.
+    if (!String(req.originalUrl || '').startsWith('/api/app-update')) {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+    }
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
     if (req.method === 'OPTIONS') {
@@ -1627,6 +1657,7 @@ Return ONLY valid JSON matching this structure:
   };
 
   const UPDATE_ALLOWED_HOSTS = new Set([
+    'localhost:3000', '127.0.0.1:3000', '192.168.3.15:3000',
     'localhost:3010', '127.0.0.1:3010', '192.168.3.15:3010',
     'localhost:3011', '127.0.0.1:3011', '192.168.3.15:3011',
     'debian.local:3010', 'debian.local:3011'
@@ -1688,6 +1719,7 @@ Return ONLY valid JSON matching this structure:
 
   // 4. Push Latest Files & Release to GitHub (/api/app-update/push-github)
   app.post('/api/app-update/push-github', updateRequestGuard, requireUpdateAuth, guardUpdateRepo, async (req, res) => {
+    statusCache = null;
     try {
       // Every published release bumps the patch version (e.g. v3.21.0 -> v3.21.1)
       try {
@@ -1717,6 +1749,7 @@ Return ONLY valid JSON matching this structure:
 
   // 5. Pull Updates from GitHub / Server, Replace Changed Files & Trigger App Restart (/api/app-update/run)
   app.post('/api/app-update/run', updateRequestGuard, requireUpdateAuth, guardUpdateRepo, async (req, res) => {
+    statusCache = null;
     try {
       const { repoUrl, branch, token, clientFiles } = req.body || {};
       const result = await pullUpdatesFromGitHubAndCompare(__dirname, {

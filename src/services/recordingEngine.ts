@@ -18,6 +18,8 @@ import { isStandaloneAndroidApk } from '../utils/androidBridge';
 
 export interface RecorderOptions {
   silenceTimeoutMs?: number;
+  /** Pre-calibrated ambient noise floor (RMS) measured by the caller. */
+  noiseFloor?: number;
   onLevel?: (level: number) => void;
   onPhase?: (phase: 'listening' | 'speaking') => void;
   onError?: (message: string) => void;
@@ -37,6 +39,7 @@ export class UtteranceRecorder {
 
     const session = new VoiceCaptureSession({
       getSilenceTimeoutMs: () => options.silenceTimeoutMs ?? 1800,
+      noiseFloor: options.noiseFloor,
       onLevel: options.onLevel,
       onPhaseChange: phase => {
         if (phase === 'idle') return;

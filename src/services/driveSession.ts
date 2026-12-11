@@ -4,6 +4,12 @@
  * The audio engine is callback-based (speakText, UtteranceRecorder), so a plain
  * async loop is easier to reason about than effects. Dependencies are injected,
  * which lets validate-p5.ts run a full session without a browser or a mic.
+ *
+ * Invariants:
+ *  - at most 2 repeat requests per item (3 attempts total),
+ *  - a pause never consumes an attempt and never speaks over the pause,
+ *  - finish() runs exactly once per session,
+ *  - skipped items are not counted as missed.
  */
 
 import {
@@ -19,6 +25,7 @@ import {
   type DriveItem,
   type DriveItemResult,
   type DrivePauseReason,
+  type DrivePhase,
   type DrivePublicState,
   type DriveSessionResult
 } from '../types/drive';
@@ -59,11 +66,13 @@ export class DriveSession {
   private runId = 0;
   private paused = false;
   private pauseReason: DrivePauseReason | undefined;
+  private phaseBeforePause: DrivePhase = 'prompt';
   private skipRequested = false;
   private repeatRequested = false;
   private lastPraiseIndex = -1;
   private startedAt = 0;
   private results: DriveItemResult[] = [];
+  private finished = false;
 
   constructor(deps: DriveSessionDeps) {
     this.deps = deps;
@@ -92,6 +101,9 @@ export class DriveSession {
     this.paused = false;
     this.pauseReason = undefined;
     this.lastPraiseIndex = -1;
+    this.finished = false;
+    this.skipRequested = false;
+    this.repeatRequested = false;
     const runId = ++this.runId;
 
     this.setState({
@@ -110,25 +122,30 @@ export class DriveSession {
     void this.run(runId);
   }
 
+  /** Ends the session; calling it after a natural finish is a no-op. */
   stop(): void {
+    if (this.finished) return;
     this.stopInternal();
     this.finish();
   }
 
   pause(reason: DrivePauseReason): void {
     if (this.state.phase === 'idle' || this.state.phase === 'finished') return;
+    if (!this.paused) this.phaseBeforePause = this.state.phase;
     this.paused = true;
     this.pauseReason = reason;
+    // Resolvers settle pending speak/listen promises immediately (see hook).
     this.deps.stopListening();
     this.deps.cancelSpeech();
-    this.setState({ ...this.state, phase: 'paused', pauseReason: reason });
+    this.setState({ ...this.state, phase: 'paused', pauseReason: reason, micLevel: 0 });
   }
 
   resume(): void {
     if (!this.paused) return;
     this.paused = false;
     this.pauseReason = undefined;
-    this.setState({ ...this.state, phase: this.state.attempt !== undefined ? 'answer' : 'prompt', pauseReason: undefined });
+    const phase = this.phaseBeforePause === 'paused' ? 'answer' : this.phaseBeforePause;
+    this.setState({ ...this.state, phase, pauseReason: undefined });
   }
 
   skip(): void {
@@ -143,6 +160,7 @@ export class DriveSession {
 
   private stopInternal(): void {
     this.runId += 1;
+    this.paused = false;
     this.deps.stopListening();
     this.deps.cancelSpeech();
   }
@@ -152,23 +170,37 @@ export class DriveSession {
     this.deps.onState(state);
   }
 
-  private waitWhilePaused(): Promise<void> {
+  private waitWhilePaused(runId: number): Promise<void> {
     return new Promise(resolve => {
       const tick = () => {
-        if (!this.paused || this.runId === 0) return resolve();
+        if (!this.paused || runId !== this.runId) return resolve();
         setTimeout(tick, 200);
       };
       tick();
     });
   }
 
+  /** True when the run may continue: same session, not paused. */
+  private async gate(runId: number): Promise<boolean> {
+    if (runId !== this.runId) return false;
+    if (this.paused) await this.waitWhilePaused(runId);
+    return runId === this.runId && !this.paused;
+  }
+
+  private outOfTime(): boolean {
+    return this.deps.now() - this.startedAt > this.config.sessionLimitMs;
+  }
+
   private async run(runId: number): Promise<void> {
     for (let index = 0; index < this.items.length; index++) {
       if (runId !== this.runId) return;
-      if (this.deps.now() - this.startedAt > this.config.sessionLimitMs) break;
+      if (this.outOfTime()) break;
 
       const item = this.items[index];
       const attempts: DriveItemResult['attempts'] = [];
+      let skipped = false;
+      let result: DriveItemResult['result'] = 'missed';
+
       this.setState({
         phase: 'prompt',
         index,
@@ -183,71 +215,64 @@ export class DriveSession {
 
       this.deps.chime('prompt');
       await this.deps.speakPl(item.polish, this.config.promptRate);
-      if (runId !== this.runId) return;
-
-      let result: DriveItemResult['result'] = 'missed';
-
-      // Shadow mode: the model is played immediately, the learner repeats it.
-      if (this.config.mode === 'shadow') {
-        await this.deps.speakEn(item.english, this.config.modelRate);
-        if (runId !== this.runId) return;
-        const heard = await this.deps.listen({
-          maxMs: this.config.answerWindowMs,
-          onLevel: level => this.deps.onState({ ...this.state, micLevel: level })
-        });
-        if (runId !== this.runId) return;
-        const transcript = heard?.transcript?.trim() || '';
-        const evaluation = evaluateAnswer(item.english, transcript);
-        attempts.push({ transcript, verdict: evaluation.verdict, ratio: evaluation.ratio, attempt: 0 });
-        if (evaluation.verdict === 'ok') {
-          this.deps.chime('ok');
-          const praise = pickPraise(this.lastPraiseIndex);
-          this.lastPraiseIndex = praise.index;
-          await this.deps.speakPl(praise.text, this.config.promptRate);
-          result = 'first';
-        } else {
-          this.deps.chime('miss');
-          await this.deps.speakPl('Jeszcze raz.', this.config.promptRate);
-          await this.deps.speakEn(item.english, this.config.modelRate);
-          result = 'missed';
-        }
-        if (runId !== this.runId) return;
-        this.results.push({ phraseId: item.phraseId, attempts, result });
-        continue;
-      }
+      if (!(await this.gate(runId))) return;
 
       for (let attempt = 0; attempt <= 2; attempt++) {
-        if (runId !== this.runId) return;
-        await this.waitWhilePaused();
-        if (runId !== this.runId) return;
+        // Buttons/voice may have set flags while the previous audio was playing.
         if (this.skipRequested) {
           this.skipRequested = false;
+          skipped = true;
           break;
         }
+        if (this.repeatRequested) {
+          this.repeatRequested = false;
+          await this.deps.speakPl(item.polish, this.config.promptRate);
+          if (!(await this.gate(runId))) return;
+          attempt -= 1;
+          continue;
+        }
 
-        const deadlineAt = this.deps.now() + this.config.answerWindowMs;
+        // Shadow mode: play the model first, then the learner echoes it.
+        if (this.config.mode === 'shadow' && attempt === 0) {
+          await this.deps.speakEn(item.english, this.config.modelRate);
+          if (!(await this.gate(runId))) return;
+        }
+
         this.setState({
           ...this.state,
           phase: 'answer',
           attempt: attempt as 0 | 1 | 2,
           heard: '',
-          deadlineAt
+          deadlineAt: this.deps.now() + this.config.answerWindowMs
         });
 
         const heard = await this.deps.listen({
           maxMs: this.config.answerWindowMs,
           onLevel: level => {
-            if (runId !== this.runId) return;
+            if (runId !== this.runId || this.paused) return;
             this.deps.onState({ ...this.state, micLevel: level });
           }
         });
         if (runId !== this.runId) return;
 
+        // A pause cancels the listen; it must not cost an attempt.
+        if (this.paused) {
+          if (!(await this.gate(runId))) return;
+          attempt -= 1;
+          continue;
+        }
+        if (this.outOfTime()) break;
+
+        if (this.skipRequested) {
+          this.skipRequested = false;
+          skipped = true;
+          break;
+        }
         if (this.repeatRequested) {
           this.repeatRequested = false;
           await this.deps.speakPl(item.polish, this.config.promptRate);
-          if (runId !== this.runId) return;
-          attempt -= 1; // repeating the prompt is not a failed attempt
+          if (!(await this.gate(runId))) return;
+          attempt -= 1;
           continue;
         }
 
@@ -260,24 +285,26 @@ export class DriveSession {
             this.finish();
             return;
           }
-          if (command === 'skip') break;
+          if (command === 'skip') {
+            skipped = true;
+            break;
+          }
           if (command === 'repeat') {
             await this.deps.speakPl(item.polish, this.config.promptRate);
-            if (runId !== this.runId) return;
+            if (!(await this.gate(runId))) return;
             attempt -= 1;
             continue;
           }
           if (command === 'slower') {
             this.config.promptRate = Math.max(0.8, this.config.promptRate - 0.05);
             await this.deps.speakPl(item.polish, this.config.promptRate);
-            if (runId !== this.runId) return;
+            if (!(await this.gate(runId))) return;
             attempt -= 1;
             continue;
           }
           if (command === 'louder') {
-            // Volume is controlled by the OS/car; acknowledge instead of failing.
             await this.deps.speakPl('Głośniej', this.config.promptRate);
-            if (runId !== this.runId) return;
+            if (!(await this.gate(runId))) return;
             attempt -= 1;
             continue;
           }
@@ -292,7 +319,7 @@ export class DriveSession {
           this.lastPraiseIndex = praise.index;
           this.setState({ ...this.state, phase: 'praise' });
           await this.deps.speakPl(praise.text, this.config.promptRate);
-          if (runId !== this.runId) return;
+          if (!(await this.gate(runId))) return;
           result = attempt === 0 ? 'first' : 'repeat';
           break;
         }
@@ -300,30 +327,36 @@ export class DriveSession {
         if (attempt < 2) {
           this.deps.chime('retry');
           this.setState({ ...this.state, phase: 'correct', attempt: (attempt + 1) as 1 | 2 });
-          await this.deps.speakPl(attempt === 0 ? 'Posłuchaj i powtórz.' : 'Jeszcze raz. Posłuchaj i powtórz.', this.config.promptRate);
-          if (runId !== this.runId) return;
+          await this.deps.speakPl(
+            attempt === 0 ? 'Posłuchaj i powtórz.' : 'Jeszcze raz. Posłuchaj i powtórz.',
+            this.config.promptRate
+          );
+          if (!(await this.gate(runId))) return;
           await this.deps.speakEn(item.english, this.config.modelRate);
-          if (runId !== this.runId) return;
+          if (!(await this.gate(runId))) return;
           continue;
         }
 
         this.deps.chime('miss');
         this.setState({ ...this.state, phase: 'missed' });
         await this.deps.speakPl('Zapamiętaj to zdanie.', this.config.promptRate);
-        if (runId !== this.runId) return;
+        if (!(await this.gate(runId))) return;
         await this.deps.speakEn(item.english, this.config.modelRate);
-        if (runId !== this.runId) return;
+        if (!(await this.gate(runId))) return;
         result = 'missed';
         break;
       }
 
-      this.results.push({ phraseId: item.phraseId, attempts, result });
+      if (runId !== this.runId) return;
+      if (!skipped) this.results.push({ phraseId: item.phraseId, attempts, result });
     }
 
-    if (runId === this.runId) this.finish();
+    if (runId === this.runId && !this.finished) this.finish();
   }
 
   private finish(): void {
+    if (this.finished) return;
+    this.finished = true;
     const finishedAt = this.deps.now();
     const result = buildSessionResult({
       id: typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `drive-${finishedAt}`,
@@ -332,9 +365,13 @@ export class DriveSession {
       mode: this.config.mode,
       items: this.results
     });
-    const summary = summarize(this.results);
     this.setState({ ...IDLE_STATE, phase: 'finished', total: this.items.length, result });
     this.deps.onFinish(result);
-    void summary.spokenPl; // the UI reads the summary from the result
   }
+}
+
+/** One-line Polish summary used by the narrator after a session. */
+export function driveSummaryText(result: DriveSessionResult): string {
+  const summary = summarize(result.items);
+  return summary.spokenPl;
 }

@@ -22,6 +22,8 @@ export interface CapturedUtterance {
 export interface VoiceCaptureOptions {
   /** Returns current user-configured silence timeout in ms (1000–6000 ms). */
   getSilenceTimeoutMs: () => number;
+  /** Ambient noise floor (RMS) measured before the session; raises the VAD gate. */
+  noiseFloor?: number;
   /** Called whenever phase transitions between 'listening' and 'speaking'. */
   onPhaseChange?: (phase: VoiceCapturePhase) => void;
   /** Real-time normalized microphone volume level (0–100) for UI equalizer bars. */
@@ -181,6 +183,7 @@ export class VoiceCaptureSession {
   private calibrationStartMs = 0;
   private noiseSamples: number[] = [];
   private noiseFloorRms = 0.0045;
+  private initialNoiseFloor = 0.0045;
 
   // Ring buffer kept before speech starts so the first syllable is never clipped
   private preSpeechChunks: Float32Array[] = [];
@@ -213,6 +216,8 @@ export class VoiceCaptureSession {
 
   constructor(options: VoiceCaptureOptions) {
     this.options = options;
+    this.initialNoiseFloor = Math.min(0.03, Math.max(0.0045, options.noiseFloor ?? 0.0045));
+    this.noiseFloorRms = this.initialNoiseFloor;
   }
 
   async start(): Promise<boolean> {
@@ -273,7 +278,7 @@ export class VoiceCaptureSession {
       this.resetBuffers();
       this.calibrationStartMs = Date.now();
       this.noiseSamples = [];
-      this.noiseFloorRms = 0.0045;
+      this.noiseFloorRms = this.initialNoiseFloor;
 
       // Preferred path: AudioWorklet on the audio thread. Fallback: the deprecated
       // ScriptProcessor, kept only for WebViews without worklet support.
@@ -511,7 +516,7 @@ export class VoiceCaptureSession {
       const sorted = this.noiseSamples.slice().sort((a, b) => a - b);
       const median = sorted[Math.floor(sorted.length / 2)] || 0.006;
       // Cap calibrated noise floor so talking during calibration doesn't raise threshold too high
-      this.noiseFloorRms = Math.min(0.022, Math.max(0.0035, median));
+      this.noiseFloorRms = Math.min(0.03, Math.max(this.initialNoiseFloor, median));
     }
 
     const speechThreshold = Math.max(

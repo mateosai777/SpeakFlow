@@ -7,6 +7,13 @@ Legenda: `[x]` wdrożone i zweryfikowane, `[~]` wdrożone, wymaga testu na urzą
 
 ---
 
+## 3.42.0 — poprawki po audycie 2026-12-11
+
+- [x] **Krytyczne błędy Drive Mode**: pauza (deadlock), podwójny `finish`, konfiguracja ignorowana, flagi repeat/skip, duch sesji po unmount, „Zakończ" bez podsumowania, pauza zjadająca próbę, `resume` w złą fazę, skip jako missed, tryb Cień, mówione podsumowanie.
+- [x] **Inertne opcje**: kalibracja szumu (2 s baseline → `noiseFloor`), auto-pauza na połączenie, kafelek na Start.
+- [x] **Serwer**: `trust proxy` + bucket per klasa, cache TTS (klucz quality/lang/voice, LRU), CORS tylko dla OTA, limity wejść AI, `soft→gentle`, `hasOwnProperty`, hosty :3000.
+- [x] **Testy**: `npm test` obejmuje p0–p5; `validate-p5` 30 sprawdzeń z pauzą, konfiguracją, skipem i duplikatem finish.
+
 ## 3.41.0 — Moduł Samochodowy (MVP)
 
 - [x] **Silnik** — `driveEngine.ts` (normalizacja, ocena 0.70/0.50, komendy głosowe, podsumowanie) + `driveSession.ts` (pętla z maks. 2 powtórkami, tryb Cień).

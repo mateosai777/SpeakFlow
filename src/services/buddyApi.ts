@@ -88,7 +88,7 @@ function buildPromptOverrides(personality?: string, level?: string, correction?:
 
   return {
     personality: pick(overrides.personality as Record<string, string>, personality),
-    correction: pick(overrides.correction as Record<string, string>, correction),
+    correction: pick(overrides.correction as Record<string, string>, correction === 'soft' ? 'gentle' : correction),
     cefrNote: pick(overrides.cefr as Record<string, string>, level),
     cefrWords: normalizeWordList(
       (overrides.cefrWords as Record<string, string>)[level || ''] || ''

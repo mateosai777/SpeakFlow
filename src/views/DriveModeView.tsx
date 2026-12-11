@@ -3,11 +3,11 @@
  * Only three controls are touchable; everything else is announced by voice.
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Car, Play, Pause, Square, SkipForward, RotateCcw, Volume2, ShieldAlert } from 'lucide-react';
 import { useDriveSession } from '../hooks/useDriveSession';
 import { AudioLevelMeter } from '../components/AudioLevelMeter';
-import { clearDriveHistory, loadDriveHistory } from '../services/driveStorage';
+import { clearDriveHistory } from '../services/driveStorage';
 import type { DriveMode } from '../types/drive';
 import type { PhraseItem, UserPreferences } from '../types';
 
@@ -27,16 +27,18 @@ const MODES: Array<{ id: DriveMode; labelPl: string; hintPl: string }> = [
 ];
 
 export const DriveModeView: React.FC<Props> = ({ preferences, phrases, onPracticePhraseSuccess, onExit }) => {
-  const [mode, setMode] = useState<DriveMode>('reaction');
-  const [historyTick, setHistoryTick] = useState(0);
-  const { state, config, start, stop, pause, resume, skip, repeatPrompt } = useDriveSession({
+  const { state, config, history, start, stop, dismiss, pause, resume, skip, repeatPrompt, updateConfig } = useDriveSession({
     preferences,
     phrases,
     onPracticePhraseSuccess
   });
 
-  const history = useMemo(() => loadDriveHistory(), [historyTick]);
+  const [mode, setMode] = useState<DriveMode>(config.mode);
   const running = state.phase !== 'idle' && state.phase !== 'finished';
+
+  useEffect(() => {
+    setMode(config.mode);
+  }, [config.mode]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -116,10 +118,7 @@ export const DriveModeView: React.FC<Props> = ({ preferences, phrases, onPractic
               ))}
               <button
                 type="button"
-                onClick={() => {
-                  clearDriveHistory();
-                  setHistoryTick(t => t + 1);
-                }}
+                onClick={() => clearDriveHistory()}
                 className="text-[10px] text-slate-500 underline pt-1"
               >
                 Wyczyść historię
@@ -159,15 +158,17 @@ export const DriveModeView: React.FC<Props> = ({ preferences, phrases, onPractic
           <div className="grid grid-cols-2 gap-3">
             <button
               type="button"
+              aria-label="Powtórz zdanie"
               onClick={repeatPrompt}
-              className="min-h-[110px] rounded-2xl border border-slate-700 bg-slate-900 text-slate-100 font-bold flex flex-col items-center justify-center gap-2"
+              className="min-h-[120px] rounded-2xl border border-slate-700 bg-slate-900 text-slate-100 font-bold flex flex-col items-center justify-center gap-2"
             >
               <RotateCcw className="w-6 h-6" /> Powtórz
             </button>
             <button
               type="button"
+              aria-label="Następne zdanie"
               onClick={skip}
-              className="min-h-[110px] rounded-2xl border border-slate-700 bg-slate-900 text-slate-100 font-bold flex flex-col items-center justify-center gap-2"
+              className="min-h-[120px] rounded-2xl border border-slate-700 bg-slate-900 text-slate-100 font-bold flex flex-col items-center justify-center gap-2"
             >
               <SkipForward className="w-6 h-6" /> Dalej
             </button>
@@ -184,10 +185,7 @@ export const DriveModeView: React.FC<Props> = ({ preferences, phrases, onPractic
             </button>
             <button
               type="button"
-              onClick={() => {
-                stop();
-                setHistoryTick(t => t + 1);
-              }}
+              onClick={() => stop()}
               className="min-h-[64px] rounded-2xl border border-rose-800 bg-rose-950/50 text-rose-200 text-sm font-bold flex items-center justify-center gap-2"
             >
               <Square className="w-4 h-4" /> Zakończ
@@ -216,8 +214,8 @@ export const DriveModeView: React.FC<Props> = ({ preferences, phrases, onPractic
           <button
             type="button"
             onClick={() => {
-              setHistoryTick(t => t + 1);
               stop();
+              dismiss();
             }}
             className="w-full py-3 rounded-2xl border border-slate-700 text-slate-300 text-sm font-bold"
           >

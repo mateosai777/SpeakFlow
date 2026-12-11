@@ -1,6 +1,6 @@
 # Specyfikacja wdrożenia: Moduł Samochodowy (Drive Mode)
 
-Wersja bazowa: **3.40.0 / 355**. Dokument jest instrukcją wdrożenia — kod jeszcze nie istnieje.
+Wersja: **3.42.0 / 358**. Dokument opisuje wdrożoną implementację (klasa `DriveSession` zamiast reduktora); pozycje oznaczone P2/P3 pozostają niezrealizowane.
 Wszystkie ścieżki są względne wobec `/root/workspace/SpeakFlow`.
 
 ---

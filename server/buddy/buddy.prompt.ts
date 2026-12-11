@@ -80,7 +80,9 @@ export function buildBuddyPrompt(
   const personalityKey = (options?.personality || "friendly") as AIPersonality;
   const personalityDescription =
     options?.promptOverrides?.personality?.trim() ||
-    PERSONALITY_PROMPTS[personalityKey] ||
+    (Object.prototype.hasOwnProperty.call(PERSONALITY_PROMPTS, personalityKey)
+      ? PERSONALITY_PROMPTS[personalityKey]
+      : '') ||
     PERSONALITY_PROMPTS.friendly;
 
   let scenarioBlock = "No specific roleplay scenario active (free conversation).";

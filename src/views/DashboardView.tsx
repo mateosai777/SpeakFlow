@@ -1,5 +1,6 @@
 import React from 'react';
 import { DriveModeCard } from '../components/DriveModeCard';
+import { isDriveCardEnabled } from '../services/driveStorage';
 import {
   Mic,
   Flame,
@@ -127,9 +128,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      <div className="mt-3">
-        <DriveModeCard onClick={() => onNavigate('drive')} />
-      </div>
+      {isDriveCardEnabled() && (
+        <div className="mt-3">
+          <DriveModeCard onClick={() => onNavigate('drive')} />
+        </div>
+      )}
 
       {/* Pillar 5: Espresso 90s + Pillar 1: Audio Coach + Pillar 4: 3-Phrase Mission Bar */}
       {(appearance.enablePillar5Espresso90s ||
