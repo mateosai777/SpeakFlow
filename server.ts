@@ -104,6 +104,27 @@ async function startServer() {
     next();
   });
 
+  // Optional shared-token gate for every /api route (off by default so an
+  // existing PWA keeps working). Enable with REQUIRE_API_TOKEN=*** server-side;
+  // the client reuses the update token field and sends x-app-update-token.
+  const REQUIRE_API_TOKEN = /^(1|true|yes)$/i.test(String(process.env.REQUIRE_API_TOKEN || ''));
+  const API_TOKEN = String(process.env.APP_API_TOKEN || process.env.APP_UPDATE_TOKEN || '').trim();
+
+  app.use('/api', (req, res, next) => {
+    if (!REQUIRE_API_TOKEN || req.method === 'OPTIONS') return next();
+    if (req.path.startsWith('/ota') || req.path.startsWith('/download')) return next();
+    if (!API_TOKEN) {
+      return res.status(503).json({ error: 'API token nie jest skonfigurowany na serwerze.' });
+    }
+    const provided = String(req.get('x-app-update-token') || req.get('authorization') || '')
+      .replace(/^Bearer\s+/i, '')
+      .trim();
+    if (provided !== API_TOKEN) {
+      return res.status(401).json({ error: 'Brak lub nieprawidłowy token API.' });
+    }
+    return next();
+  });
+
   const PORT = process.env.PORT || 3000;
 
   // Dedicated Buddy Conversation Engine endpoint (/api/buddy/chat)
@@ -321,7 +342,7 @@ async function startServer() {
         return res.status(413).json({ error: 'Historia rozmowy jest zbyt długa.' });
       }
 
-      const effectiveApiKey = (apiKey || process.env.GEMINI_API_KEY || '').trim();
+      const effectiveApiKey = (apiKey || '').trim();
       const effectiveGroqKey = resolveGroqApiKey(groqApiKey);
       const lastModelMsg = Array.isArray(history)
         ? [...safeHistory].reverse().find((m: any) => m.role === 'model')?.text || ''
@@ -429,7 +450,7 @@ Return ONLY valid JSON:
         groqModel
       } = req.body;
 
-      const effectiveApiKey = (apiKey || process.env.GEMINI_API_KEY || '').trim();
+      const effectiveApiKey = (apiKey || '').trim();
       const effectiveGroqKey = resolveGroqApiKey(groqApiKey);
       if ((fullMessage || '').length > 2000 || (selectedText || '').length > 500) {
         return res.status(413).json({ error: 'Tekst jest zbyt długi.' });
@@ -493,7 +514,7 @@ Return ONLY valid JSON:
   app.post('/api/tts', async (req, res) => {
     try {
       const { text, voice, language, apiKey } = req.body || {};
-      const effectiveKey = String(apiKey || process.env.GEMINI_API_KEY || '').trim();
+      const effectiveKey = String(apiKey || '').trim();
       if (!effectiveKey) {
         return res.status(400).json({ error: 'BRAK_KLUCZA', message: 'Podaj klucz Gemini w Ustawieniach, aby użyć głosów chmurowych.' });
       }
@@ -546,7 +567,7 @@ Return ONLY valid JSON:
         return res.status(400).json({ error: 'Brak tekstu do przetłumaczenia.' });
       }
 
-      const effectiveApiKey = (apiKey || process.env.GEMINI_API_KEY || '').trim();
+      const effectiveApiKey = (apiKey || '').trim();
       const effectiveGroqKey = resolveGroqApiKey(groqApiKey);
       if (!effectiveApiKey && !effectiveGroqKey) {
         return res.status(400).json({ error: 'Brak klucza API (Gemini lub Groq) do tłumaczenia.' });
@@ -605,7 +626,7 @@ Return ONLY valid JSON:
         return res.json({ translation: wordTranslationCache.get(cacheKey), cached: true });
       }
 
-      const effectiveApiKey = (apiKey || process.env.GEMINI_API_KEY || '').trim();
+      const effectiveApiKey = (apiKey || '').trim();
       const effectiveGroqKey = resolveGroqApiKey(groqApiKey);
       if (!effectiveApiKey && !effectiveGroqKey) {
         return res.status(400).json({ error: 'Brak klucza API (Gemini lub Groq) do tłumaczenia.' });
@@ -667,7 +688,7 @@ Return ONLY valid JSON:
       const cached = correctionCache.get(clean);
       if (cached) return res.json(cached);
 
-      const effectiveApiKey = (apiKey || process.env.GEMINI_API_KEY || '').trim();
+      const effectiveApiKey = (apiKey || '').trim();
       const effectiveGroqKey = resolveGroqApiKey(groqApiKey);
       if (!effectiveApiKey && !effectiveGroqKey) {
         return res.status(400).json({ error: 'Brak klucza API do korekty.' });
@@ -767,7 +788,7 @@ Return ONLY valid JSON:
       }
 
       const effectiveApiKey =
-        (typeof apiKey === 'string' && apiKey.trim()) || process.env.GEMINI_API_KEY || '';
+        (typeof apiKey === 'string' && apiKey.trim()) || '';
       const effectiveGroqKey = resolveGroqApiKey(groqApiKey);
       const provider = aiProvider || 'auto';
 
@@ -943,7 +964,7 @@ Return ONLY valid JSON:
         return res.status(400).json({ error: 'Podaj poprawny temat (maks. 200 znaków).' });
       }
 
-      const effectiveApiKey = (typeof apiKey === 'string' && apiKey.trim()) || process.env.GEMINI_API_KEY || '';
+      const effectiveApiKey = (typeof apiKey === 'string' && apiKey.trim()) || '';
       const effectiveGroqKey = resolveGroqApiKey(groqApiKey);
       if (!effectiveApiKey && !effectiveGroqKey) {
         return res.status(400).json({
@@ -1114,7 +1135,7 @@ Return ONLY valid JSON:
         return res.status(400).json({ error: 'Invalid Fast-Talk items list' });
       }
 
-      const effectiveApiKey = String(apiKey || process.env.GEMINI_API_KEY || '').trim();
+      const effectiveApiKey = String(apiKey || '').trim();
       const effectiveGroqKey = resolveGroqApiKey(groqApiKey);
       const ai = effectiveApiKey ? createGeminiClient(effectiveApiKey) : null;
 
@@ -1218,7 +1239,7 @@ ${JSON.stringify(compactItems)}`;
         return res.status(400).json({ error: 'Phrase is required' });
       }
 
-      const effectiveApiKey = String(apiKey || process.env.GEMINI_API_KEY || '').trim();
+      const effectiveApiKey = String(apiKey || '').trim();
       const effectiveGroqKey = resolveGroqApiKey(groqApiKey);
       const ai = effectiveApiKey ? createGeminiClient(effectiveApiKey) : null;
 
@@ -1472,7 +1493,7 @@ Return ONLY valid JSON matching this structure:
   app.post('/api/models', async (req, res) => {
     try {
       const { apiKey } = req.body;
-      const effectiveApiKey = apiKey || process.env.GEMINI_API_KEY;
+      const effectiveApiKey = apiKey;
       if (!effectiveApiKey) {
         return res.json({ models: DEFAULT_GEMINI_MODELS });
       }

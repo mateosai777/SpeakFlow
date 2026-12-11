@@ -33,7 +33,7 @@ function groqReasoningParams(modelName: string): Record<string, unknown> {
 }
 
 export function resolveGroqApiKey(clientKey?: string): string {
-  const clean = (clientKey || process.env.GROQ_API_KEY || "")
+  const clean = (clientKey || "")
     .trim()
     .replace(/^["']|["']$/g, "");
   return clean;

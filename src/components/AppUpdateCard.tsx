@@ -985,6 +985,9 @@ export const AppUpdateCard: React.FC = () => {
                 placeholder="np. mateusz/speakflow"
                 className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white font-mono outline-none focus:border-indigo-600"
               />
+              <p className="text-[10px] text-slate-500 mt-1">
+                Ten sam token chroni całe /api, jeśli serwer ma ustawione REQUIRE_API_TOKEN=1.
+              </p>
             </div>
 
             <div>

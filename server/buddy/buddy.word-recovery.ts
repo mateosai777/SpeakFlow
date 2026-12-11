@@ -663,7 +663,7 @@ STRICT RULES:
   };
 
   // 1. If Groq key is provided, try an ultra-fast, non-reasoning model first (<200ms)
-  const cleanGroqKey = (groqApiKey || process.env.GROQ_API_KEY || "").trim();
+  const cleanGroqKey = (groqApiKey || "").trim();
   if (cleanGroqKey) {
     try {
       const res = await Promise.race([

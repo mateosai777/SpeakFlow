@@ -48,6 +48,26 @@ if (process.env.SKIP_APK !== '1') {
   if (!fs.existsSync(apkPath)) throw new Error('APK build produced no file');
   const apkAgeMs = Date.now() - fs.statSync(apkPath).mtimeMs;
   if (apkAgeMs > 10 * 60 * 1000) throw new Error('APK is older than this publish run');
+
+  // Verify the binary really carries this release (not just a fresh timestamp).
+  const aaptCandidates = [
+    process.env.AAPT2,
+    '/tmp/android-sdk/build-tools/35.0.0/aapt2',
+    '/opt/android-sdk/build-tools/35.0.0/aapt2'
+  ].filter(Boolean);
+  const aapt = aaptCandidates.find(candidate => fs.existsSync(candidate));
+  if (!aapt) {
+    console.warn('WARN: aapt2 not found - APK version not verified');
+  } else {
+    const badging = runQuiet(aapt, ['dump', 'badging', apkPath]);
+    const versionName = (badging.match(/versionName='([^']+)'/) || [])[1];
+    const versionCode = (badging.match(/versionCode='(\d+)'/) || [])[1];
+    if (versionName !== release.version || Number(versionCode) !== Number(release.build)) {
+      throw new Error(
+        `APK mismatch: has ${versionName} (${versionCode}), version.json says ${release.version} (${release.build})`
+      );
+    }
+  }
 }
 
 // 3. manifest from the freshly built dist/
@@ -69,5 +89,12 @@ if (!canonical) {
   process.exit(1);
 }
 run('git', ['push', 'origin', 'main']);
+
+// 6. immutable release marker
+const tag = `v${release.version}`;
+if (!runQuiet('git', ['tag', '-l', tag])) {
+  run('git', ['tag', tag]);
+  run('git', ['push', 'origin', tag]);
+}
 
 console.log(`\nPublished v${release.version} (build ${release.build}) to mateosai777/SpeakFlow.`);

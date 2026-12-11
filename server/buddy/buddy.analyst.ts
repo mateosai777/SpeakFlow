@@ -104,7 +104,7 @@ export async function analyzeBuddyConversation(params: {
   groqApiKey?: string;
   groqModel?: string;
 }): Promise<BuddyAnalystReport> {
-  const effectiveApiKey = (params.apiKey || process.env.GEMINI_API_KEY || "").trim();
+  const effectiveApiKey = (params.apiKey || "").trim();
   const effectiveGroqKey = resolveGroqApiKey(params.groqApiKey);
   const aiProvider = params.aiProvider || "auto";
 

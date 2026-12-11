@@ -184,7 +184,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 function prepareBuddyContext(request: BuddyChatRequest) {
-  const effectiveApiKey = (request.apiKey || process.env.GEMINI_API_KEY || "").trim();
+  const effectiveApiKey = (request.apiKey || "").trim();
   const effectiveGroqKey = resolveGroqApiKey(request.groqApiKey);
   const aiProvider = request.aiProvider || "auto";
 

@@ -1,7 +1,7 @@
 {
   "name": "speakflow",
   "private": true,
-  "version": "3.42.0",
+  "version": "3.43.0",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
@@ -11,7 +11,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "version:bump": "node scripts/bump-version.mjs",
-    "release": "node scripts/bump-version.mjs patch && npm run build",
+    "release": "node scripts/publish.mjs \"chore(release): publish\" patch",
     "test": "tsx scripts/validate-p0.ts && tsx scripts/validate-p1.ts && tsx scripts/validate-p2.ts && tsx scripts/validate-p3.ts && tsx scripts/validate-p4.ts && tsx scripts/validate-p5.ts"
   },
   "dependencies": {
