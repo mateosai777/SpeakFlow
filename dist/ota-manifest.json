@@ -1,16 +1,11 @@
 {
   "version": "3.42.0",
   "buildNumber": 358,
-  "builtAt": "2026-12-11T22:17:06.342Z",
-  "commitHash": "034dbc8",
+  "builtAt": "2026-12-11T22:18:23.150Z",
+  "commitHash": "2ab683b",
   "githubRepo": "mateosai777/SpeakFlow",
   "githubBranch": "main",
   "files": [
-    {
-      "path": "SpeakFlow-Android.apk.idsig",
-      "sha256": "6c5fecd298767df0e30edd7e7aad309df8b62f50ce293c7c589cada2fed8de04",
-      "size": 22005
-    },
     {
       "path": "SpeakFlow-Instalator-Android.html",
       "sha256": "d7e3ef071a76282404c93bc14c47a1d9cfcc2bf575c8717cb512352f0f2a41e6",
