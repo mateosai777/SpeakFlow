@@ -26,7 +26,7 @@ Ustawieniach → „Tryb nauki (A/B/C/D)" albo bezpośrednio na ekranie treningu
 - `src/hooks/useLearningSession.ts` — pętla TTS → nagranie → transkrypcja → ocena
 - `src/views/LearningLabView.tsx` — UI (4 kafle, pasek mikrofonu, karty feedbacku, summary)
 - `src/components/LearningModeCard.tsx` — wybór domyślnego trybu w Ustawieniach
-- `scripts/validate-p6.ts` — 20 sprawdzeń (plan, scoring, normalizacja, podsumowanie)
+- `scripts/validate-p6.ts` — 24 sprawdzenia (plan, scoring, normalizacja, podsumowanie)
 
 ## Ograniczenia
 - Jakość oceny = jakość transkrypcji (Whisper/Gemini); przy szumie karta pokaże „nie rozpoznałem".

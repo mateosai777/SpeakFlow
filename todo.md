@@ -14,7 +14,7 @@ Legenda: `[x]` wdrożone i zweryfikowane, `[~]` wdrożone, wymaga testu na urzą
 - [x] **C. Anty-tłumaczenie** — tylko audio PL, 5 s okno, tekst ukryty do feedbacku.
 - [x] **D. Słówka 80/20** — 5 słów dziennie, produkcja zdania, wykrywanie użycia.
 - [x] Domyślny tryb A, wybór w Ustawieniach i na ekranie treningu (`fluent_buddy_learning_mode_v1`).
-- [x] `npm test` obejmuje P6 (20 sprawdzeń); docs/TRYBY_NAUKI.md.
+- [x] `npm test` obejmuje P6 (24 sprawdzenia); docs/TRYBY_NAUKI.md.
 
 ## 3.42.0 — poprawki po audycie 2026-12-11
 
@@ -122,7 +122,7 @@ Legenda: `[x]` wdrożone i zweryfikowane, `[~]` wdrożone, wymaga testu na urzą
 - [x] **Fast-Talk: „Wyczyść (Esc)" + komendy głosowe** — „clear", „wyczyść", „skasuj", „usuń", „od nowa", „reset"; Esc z klawiatury.
 - [x] **Naprawa przeskakującego słowa** — `CapturedUtterance.startedAtMs`; późna transkrypcja poprawia poprzednią kartę zamiast wchodzić do nowej.
 - [x] **Jasne etykiety** — „Dyktuj" → „Nagraj zdanie", „Mikrofon na stałe" → „Tryb Hands-Free" + legenda różnic pod przyciskami.
-- [x] **Walidacja** — `scripts/validate-p2.ts`, 20 sprawdzeń (heurystyki języka i komend).
+- [x] **Walidacja** — `scripts/validate-p2.ts`, 24 sprawdzenia (heurystyki języka i komend).
 
 ## 3.30.0 — VU-meter, status mikrofonu, wskazówka klucza w APK
 
