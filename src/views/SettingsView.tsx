@@ -35,6 +35,7 @@ import { listVoiceOptions, getVoicePreference, setVoicePreference } from '../uti
 import { MultilingualVoiceSection } from '../components/MultilingualVoiceSection';
 import { BuddyPromptEditor } from '../components/BuddyPromptEditor';
 import { DriveSettingsCard } from '../components/DriveSettingsCard';
+import { LearningModeCard } from '../components/LearningModeCard';
 import {
   SYSTEM_VOICE_PRESETS,
   classifySystemVoice,
@@ -1596,6 +1597,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         onToggle={() => toggleSection('drive')}
       >
         <DriveSettingsCard />
+      </SettingsSection>
+
+      <SettingsSection open={!collapsedSections['learning']} title="Tryb nauki (A/B/C/D)" collapseLabel={t('settings.collapse')} expandLabel={t('settings.expand')} onToggle={() => toggleSection('learning')}>
+        <LearningModeCard />
       </SettingsSection>
 
       <SettingsSection open={!collapsedSections['sync']} title={t('settings.section.sync')} collapseLabel={t('settings.collapse')} expandLabel={t('settings.expand')} onToggle={() => toggleSection('sync')}>

@@ -36,6 +36,7 @@ export type TabType =
   | 'phrasebook'
   | 'practice'
   | 'drive'
+  | 'learn'
   | 'custom'
   | 'analytics'
   | 'settings';

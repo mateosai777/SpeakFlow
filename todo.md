@@ -7,6 +7,15 @@ Legenda: `[x]` wdrożone i zweryfikowane, `[~]` wdrożone, wymaga testu na urzą
 
 ---
 
+## 3.44.0 — tryby nauki A/B/C/D
+
+- [x] **A. Pętla korekty** — PL→EN, ocena słowo po słowie, poprawna forma, odsłuch, jedna powtórka.
+- [x] **B. Rozumienie w locie** — 6 scenek EN bez tekstu, 2 pytania o sens, ocena po znacznikach.
+- [x] **C. Anty-tłumaczenie** — tylko audio PL, 5 s okno, tekst ukryty do feedbacku.
+- [x] **D. Słówka 80/20** — 5 słów dziennie, produkcja zdania, wykrywanie użycia.
+- [x] Domyślny tryb A, wybór w Ustawieniach i na ekranie treningu (`fluent_buddy_learning_mode_v1`).
+- [x] `npm test` obejmuje P6 (20 sprawdzeń); docs/TRYBY_NAUKI.md.
+
 ## 3.42.0 — poprawki po audycie 2026-12-11
 
 - [x] **Krytyczne błędy Drive Mode**: pauza (deadlock), podwójny `finish`, konfiguracja ignorowana, flagi repeat/skip, duch sesji po unmount, „Zakończ" bez podsumowania, pauza zjadająca próbę, `resume` w złą fazę, skip jako missed, tryb Cień, mówione podsumowanie.

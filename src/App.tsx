@@ -50,6 +50,7 @@ import {
 import { DashboardView } from './views/DashboardView';
 const AiBuddyView = lazy(() => import('./views/AiBuddyView').then(m => ({ default: m.AiBuddyView })));
 const DriveModeView = lazy(() => import('./views/DriveModeView').then(m => ({ default: m.DriveModeView })));
+const LearningLabView = lazy(() => import('./views/LearningLabView').then(m => ({ default: m.LearningLabView })));
 import { DailyPracticeView } from './views/DailyPracticeView';
 import { PhrasebookView } from './views/PhrasebookView';
 
@@ -1127,6 +1128,17 @@ export default function App() {
               onPracticePhraseSuccess={handlePracticePhraseSuccess}
               onFinishPractice={handleFinishPractice}
             />
+          )}
+
+          {activeTab === 'learn' && (
+            <Suspense fallback={lazyFallback}>
+              <LearningLabView
+                preferences={preferences}
+                phrases={phrases}
+                onPracticePhraseSuccess={handlePracticePhraseSuccess}
+                onExit={() => setActiveTab('dashboard')}
+              />
+            </Suspense>
           )}
 
           {activeTab === 'drive' && (

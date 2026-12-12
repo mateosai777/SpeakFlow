@@ -1,6 +1,8 @@
 import React from 'react';
 import { DriveModeCard } from '../components/DriveModeCard';
 import { isDriveCardEnabled } from '../services/driveStorage';
+import { loadLearningMode } from '../services/learningStorage';
+import { getLearningModeInfo } from '../services/learningEngine';
 import {
   Mic,
   Flame,
@@ -9,6 +11,7 @@ import {
   Volume2,
   BookmarkPlus,
   ArrowRight,
+  Play,
   Sparkles,
   Compass,
   BookOpen,
@@ -131,6 +134,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {isDriveCardEnabled() && (
         <div className="mt-3">
           <DriveModeCard onClick={() => onNavigate('drive')} />
+        </div>
+      )}
+
+      {(
+        <div className="mb-4">
+          <button
+            type="button"
+            onClick={() => onNavigate('learn')}
+            className="w-full text-left rounded-2xl bg-gradient-to-r from-indigo-600 to-cyan-500 text-white p-4 shadow-md hover:shadow-lg transition"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-xs uppercase tracking-wide text-white/70 font-semibold">Trening 5 minut</p>
+                <p className="text-lg font-bold mt-1">{getLearningModeInfo(loadLearningMode()).label}</p>
+                <p className="text-xs text-white/80 mt-1">{getLearningModeInfo(loadLearningMode()).description}</p>
+              </div>
+              <div className="w-11 h-11 rounded-full bg-white/15 flex items-center justify-center shrink-0 ml-3">
+                <Play className="w-5 h-5" />
+              </div>
+            </div>
+          </button>
         </div>
       )}
 

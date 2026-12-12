@@ -1,8 +1,8 @@
 {
-  "version": "3.43.1",
-  "buildNumber": 360,
-  "builtAt": "2026-12-11T22:50:37.778Z",
-  "commitHash": "2c08030",
+  "version": "3.44.0",
+  "buildNumber": 361,
+  "builtAt": "2026-12-12T13:12:08.609Z",
+  "commitHash": "5f3c019",
   "githubRepo": "mateosai777/SpeakFlow",
   "githubBranch": "main",
   "files": [
@@ -17,69 +17,74 @@
       "size": 11064
     },
     {
-      "path": "assets/AiBuddyView-D45wHmXF.js",
-      "sha256": "1f44ee43f075234a5cddfa94fafd88b15e67af79ef5e95a5b9bb33be7426e637",
-      "size": 63652
+      "path": "assets/AiBuddyView-BuHUsGVV.js",
+      "sha256": "07f948a7686878ceef509fb5ef102744411d89c45cd0df54d534977dcca992df",
+      "size": 63814
     },
     {
-      "path": "assets/AnalyticsView-560wpGta.js",
-      "sha256": "2be2d50ad72d35d190bbbc4384b60ecc2116a1717215f1421396f73499c295a7",
-      "size": 46460
+      "path": "assets/AnalyticsView-3rnk0dt0.js",
+      "sha256": "8dacd5960eb2d3e2f62f95f7ac4d2b7517b68d13dbdf24921599378eb05ac1d5",
+      "size": 46462
     },
     {
-      "path": "assets/CustomTopicsView-jiHRJR9O.js",
-      "sha256": "2783fa146ded67746edebe2e36bc2f47631dc3767edbe712a4538edcb95959a3",
-      "size": 8613
+      "path": "assets/CustomTopicsView-DTpB8a-0.js",
+      "sha256": "144795699bacdf6600a39e64de7350abdfc4891d0debb7922c9a7e48b091580a",
+      "size": 8615
     },
     {
-      "path": "assets/DriveModeView-BZnUmAZN.js",
-      "sha256": "44c0024477c2a01e18c5d1b9ad7ee5bc1fc614d968d0046af141f13417e370fa",
-      "size": 20872
+      "path": "assets/DriveModeView-DmRn0WFc.js",
+      "sha256": "fcb8afaaa1d849dd8e0aa98837259247bdabb249bb68208aee7ce9e1763576df",
+      "size": 17967
     },
     {
-      "path": "assets/ScenariosView-CmLp7d8i.js",
-      "sha256": "dd9907249628ef1a810a5536c1dbda6e1dee648412d6d659882aef7e0bae2380",
+      "path": "assets/LearningLabView-D84wlmZU.js",
+      "sha256": "d5950422c94485430f2a9d086fdc05ae104a948768fdd1cc135d8b259f7c2617",
+      "size": 17633
+    },
+    {
+      "path": "assets/ScenariosView-DMuU7mWU.js",
+      "sha256": "56c48cbcc8b0a1feab948b5dff6254ba255c65b6eddbea01be12811a8f606474",
       "size": 21010
     },
     {
-      "path": "assets/SettingsView-CxFALfpQ.js",
-      "sha256": "ff23fc81624c16d79de9ddf3b8ae3527135f4698abd139f0a1ede824f5f825e8",
-      "size": 165469
+      "path": "assets/SettingsView-jeaoEZbv.js",
+      "sha256": "49ee35cedb7be216e56dded68eeb4446d3d6105bcbef70fb7ffd1ab3b31c7490",
+      "size": 167343
     },
     {
-      "path": "assets/analysis-4BS7g4xS.js",
-      "sha256": "6c0c449b0fc385940e779d9d445a97029b6e9f40068be1ffc44f82aa4402b4c4",
+      "path": "assets/analysis-BvMDci9-.js",
+      "sha256": "701c0c85c549cf90734e17f7754e523ad3f05512d35c02de86196cb0b88103b9",
       "size": 13087
     },
     {
-      "path": "assets/index-CeOaXRIJ.js",
-      "sha256": "6e320d91f406aaa9613c85afdd55fe31b4b1baa9ffbe570f0fac0cd355c58e27",
-      "size": 821277
+      "path": "assets/driveEngine-CStMaExv.js",
+      "sha256": "266e92d25f4761efeb317204ca531ea98f87edc03d28f760c043dd140aee59f4",
+      "size": 3039
     },
     {
-      "path": "assets/index-mngpDjC9.css",
-      "sha256": "c43e6681e59e62fd9961a4c8fa415a7330b72f9849e4101198b6d3c6dbf05940",
-      "size": 127377
+      "path": "assets/index-DfurwOPM.js",
+      "sha256": "e62452ad0be040bec26278b06167200adda4476a98f2da38141d26b976ca80b3",
+      "size": 860836
     },
     {
-      "path": "assets/shield-alert-CxQflV-D.js",
-      "sha256": "c4a5eeb8c1debd605a56d5070322062dc3f1efa1a3951b6552c020580fc66322",
+      "path": "assets/index-MpCuKKlI.css",
+      "sha256": "cdaaad64a6062767a74df93c7676a2f15c481112f7b3e30dc04559b88f9a1d6c",
+      "size": 129358
+    },
+    {
+      "path": "assets/shield-alert-QjdQEgGk.js",
+      "sha256": "198b83427d960d8ce6f48c40131ab4d6cce04d67d60acd895aa6e14a8a542e3a",
       "size": 343
     },
     {
-      "path": "assets/sliders-vertical-DRhvPhXU.js",
-      "sha256": "2c8954136b85fc06164c9dbfd377296b66deb1efab71d3686a11bf34651521aa",
+      "path": "assets/sliders-vertical-YQc26xir.js",
+      "sha256": "23b7735a3d96557da85156fb3e6041b15cb20c93c4c34ef3c16cf743efe83875",
       "size": 944
     },
     {
-      "path": "assets/teachers-DwzrVzYV.js",
-      "sha256": "45b15af3e54adbee2cb26326f6197986ae7efb2ea17452092cf3666a3e6b17ef",
+      "path": "assets/teachers-DfjVx8fU.js",
+      "sha256": "8da90ca7de2e3bd77f1950d13f042df3c59deead0cd77ec84899c1646d607c63",
       "size": 3709
-    },
-    {
-      "path": "assets/wordDictionary-BbrsOo-X.js",
-      "sha256": "2fcf7bc588cee8d3634112f66ac206e30f1ca3d3e20faea9063bf30706366c19",
-      "size": 30830
     },
     {
       "path": "icon.svg",
@@ -88,7 +93,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "0ad0ac5e70cd76d6e889fe58454f1c142410682a09b4dd8935379be3b62e67e8",
+      "sha256": "d5554e4d805154ab5a91829814f81c314966063f111b6d03ef0734c700d0066a",
       "size": 1586
     },
     {
@@ -128,12 +133,12 @@
     },
     {
       "path": "sw.js",
-      "sha256": "765df5525336d8bd9ddd855f05394ab7f93d91776339d39142a1de95a97fe7cb",
-      "size": 2266
+      "sha256": "5dbb2ed57149f26f280aec82fe008ab581657df8243c2bccd4482e34cc8c646b",
+      "size": 2320
     },
     {
       "path": "twa-manifest.json",
-      "sha256": "a7b77a01a364d6583ceaa428a0a3bb144f4e7e7fe3c236d8f1ccdfbdf2f843e2",
+      "sha256": "7f157ce498a345750684d52c665462ea985faaae18f64277812512f69cb12974",
       "size": 2692
     },
     {
